@@ -16,3 +16,8 @@ test-results/
 *.tsbuildinfo
 *.p12
 *.key
+
+**/App_Data/
+*.db
+*.db-shm
+*.db-wal

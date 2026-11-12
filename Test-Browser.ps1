@@ -13,26 +13,49 @@ Invoke-RestMethod -Method Post -Uri ($base+'/users') -Headers $headers -ContentT
 $created = Invoke-RestMethod -Uri ($base+'/users?username='+$username+'&exact=true') -Headers $headers
 $userId = $created[0].id
 if (!$userId) { throw 'Test user creation failed' }
+$userB = $user.Clone()
+$userB.username = $username+'-b'
+$userB.email = $userB.username+'@example.invalid'
+Invoke-RestMethod -Method Post -Uri ($base+'/users') -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes(($userB | ConvertTo-Json -Depth 10))) | Out-Null
+$createdB = Invoke-RestMethod -Uri ($base+'/users?username='+$userB.username+'&exact=true') -Headers $headers
+$userBId = $createdB[0].id
 try {
     $role = Invoke-RestMethod -Uri ($base+'/roles/asu_telemetry_reader') -Headers $headers
     $roleBody = '['+($role | ConvertTo-Json -Depth 10 -Compress)+']'
     Invoke-RestMethod -Method Post -Uri ($base+'/users/'+$userId+'/role-mappings/realm') -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($roleBody)) | Out-Null
+    Invoke-RestMethod -Method Post -Uri ($base+'/users/'+$userBId+'/role-mappings/realm') -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($roleBody)) | Out-Null
+    $env:ASUVP_TEST_USER_B = $userB.username
+    $env:ASUVP_TEST_PASSWORD_NEW = [Guid]::NewGuid().ToString('N')+'bB2!'
     $env:ASUVP_TEST_USER = $username
     $env:ASUVP_TEST_PASSWORD = $password
     node e2e.mjs
     $testExit = $LASTEXITCODE
     if ($testExit -eq 0) {
-        $writerRole = Invoke-RestMethod -Uri ($base+'/roles/asu_telemetry_writer') -Headers $headers
+        node e2e-tools.mjs
+        $testExit = $LASTEXITCODE
+        if ($testExit -eq 0) { $env:ASUVP_TEST_PASSWORD = $env:ASUVP_TEST_PASSWORD_NEW }
+    }
+    if ($testExit -eq 0) {
+        $auth = Invoke-RestMethod -Method Post -Uri 'http://localhost:8080/realms/master/protocol/openid-connect/token' -ContentType application/x-www-form-urlencoded -Body @{grant_type='password';client_id='admin-cli';username=$envs['KEYCLOAK_ADMIN'];password=$envs['KEYCLOAK_ADMIN_PASSWORD']}
+    $headers = @{Authorization=('Bearer '+$auth.access_token)}
+    $writerRole = Invoke-RestMethod -Uri ($base+'/roles/asu_telemetry_writer') -Headers $headers
         $roleBody = '['+($writerRole | ConvertTo-Json -Depth 10 -Compress)+']'
         Invoke-RestMethod -Method Post -Uri ($base+'/users/'+$userId+'/role-mappings/realm') -Headers $headers -ContentType 'application/json; charset=utf-8' -Body ([Text.Encoding]::UTF8.GetBytes($roleBody)) | Out-Null
         node e2e-writer.mjs
         $testExit = $LASTEXITCODE
     }
 } finally {
+    $auth = Invoke-RestMethod -Method Post -Uri 'http://localhost:8080/realms/master/protocol/openid-connect/token' -ContentType application/x-www-form-urlencoded -Body @{grant_type='password';client_id='admin-cli';username=$envs['KEYCLOAK_ADMIN'];password=$envs['KEYCLOAK_ADMIN_PASSWORD']}
+    $headers = @{Authorization=('Bearer '+$auth.access_token)}
+    Remove-Item Env:\ASUVP_TEST_USER_B -ErrorAction SilentlyContinue
+    Remove-Item Env:\ASUVP_TEST_PASSWORD_NEW -ErrorAction SilentlyContinue
     Remove-Item Env:\ASUVP_TEST_USER -ErrorAction SilentlyContinue
     Remove-Item Env:\ASUVP_TEST_PASSWORD -ErrorAction SilentlyContinue
     Invoke-RestMethod -Method Delete -Uri ($base+'/users/'+$userId) -Headers $headers | Out-Null
-    Write-Output 'Temporary QA user removed.'
+    if ($userBId) { Invoke-RestMethod -Method Delete -Uri ($base+'/users/'+$userBId) -Headers $headers | Out-Null }
+    Write-Output 'Temporary QA users removed.'
+    dotnet run --project (Join-Path $PSScriptRoot 'tests/AsuVPApp.QaCleanup/AsuVPApp.QaCleanup.csproj') -- 'C:\inetpub\AsuVPApp\App_Data\portal.db' $userId $userBId
+    if ($LASTEXITCODE -ne 0) { throw 'Portal QA cleanup failed' }
     $idPath = Join-Path $PSScriptRoot 'artifacts/qa-reading-id.txt'
     if (Test-Path -LiteralPath $idPath) {
         $recordId = [Guid]::Parse([IO.File]::ReadAllText($idPath).Trim())

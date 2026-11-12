@@ -1,4 +1,6 @@
 using System.Globalization;
+using System.Threading.RateLimiting;
+using Microsoft.AspNetCore.RateLimiting;
 using System.Net.Http.Headers;
 using System.Security.Claims;
 using System.Text.Json;
@@ -14,6 +16,15 @@ builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, relo
     .AddEnvironmentVariables();
 builder.Services.AddMemoryCache();
 builder.Services.AddSingleton<SessionStore>();
+builder.Services.AddSingleton(sp => new PortalStore(
+    builder.Configuration["Portal:DataDirectory"] ?? Path.Combine(builder.Environment.ContentRootPath, "App_Data")));
+builder.Services.AddRateLimiter(options =>
+{
+    options.RejectionStatusCode = 429;
+    options.AddPolicy("portal-write", context => RateLimitPartition.GetFixedWindowLimiter(
+        context.User.FindFirstValue("sub") ?? "anonymous", _ => new FixedWindowRateLimiterOptions
+        { PermitLimit = 20, Window = TimeSpan.FromMinutes(1), QueueLimit = 0 }));
+});
 builder.Services.AddAntiforgery(o =>
 {
     o.HeaderName = "X-CSRF-TOKEN";
@@ -78,10 +89,16 @@ builder.Services.AddAuthentication(o =>
         }
         return Task.CompletedTask;
     };
+    o.Events.OnRedirectToIdentityProvider = context =>
+    {
+        if (context.Properties.Items.TryGetValue("kc_action", out var action) && action == "UPDATE_PASSWORD")
+            context.ProtocolMessage.SetParameter("kc_action", "UPDATE_PASSWORD");
+        return Task.CompletedTask;
+    };
     o.Events.OnRemoteFailure = context =>
     {
         context.HandleResponse();
-        context.Response.Redirect("/auth-error");
+        context.Response.Redirect(context.Properties?.Items.ContainsKey("kc_action") == true ? "/access" : "/auth-error");
         return Task.CompletedTask;
     };
     o.Events.OnTicketReceived = context =>
@@ -123,12 +140,16 @@ app.Use(async (context, next) =>
     context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' http://localhost:8080";
     if (context.Request.Path.StartsWithSegments("/auth") || context.Request.Path.StartsWithSegments("/bff"))
         context.Response.Headers.CacheControl = "no-store";
+    if (context.Request.Path.StartsWithSegments("/bff/portal") &&
+        context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
+        limit.MaxRequestBodySize = 16 * 1024;
     await next();
 });
 app.UseHttpsRedirection();
 app.UseDefaultFiles();
 app.UseStaticFiles();
 app.UseAuthentication();
+app.UseRateLimiter();
 app.UseAuthorization();
 
 app.MapGet("/auth/login", (string? returnUrl) =>
@@ -147,12 +168,21 @@ app.MapGet("/auth/session", (HttpContext context, IAntiforgery antiforgery) =>
     return Results.Json(new
     {
         authenticated = true,
+        userId = context.User.FindFirstValue("sub"),
         name = context.User.FindFirst("name")?.Value ?? context.User.Identity.Name ?? "Пользователь",
         username = context.User.FindFirst("preferred_username")?.Value,
         roles = context.User.FindAll("role").Select(x => x.Value).Distinct(),
         csrfToken = tokens.RequestToken
     });
 });
+app.MapGet("/auth/change-password", () =>
+{
+    var properties = new AuthenticationProperties { RedirectUri = "/access" };
+    properties.Items["kc_action"] = "UPDATE_PASSWORD";
+    return Results.Challenge(properties, [OpenIdConnectDefaults.AuthenticationScheme]);
+}).RequireAuthorization();
+app.MapPortalEndpoints();
+
 app.MapPost("/auth/logout", async (HttpContext context, IAntiforgery antiforgery) =>
 {
     try { await antiforgery.ValidateRequestAsync(context); }
@@ -191,6 +221,8 @@ static async Task<IResult> Proxy(HttpContext context, IHttpClientFactory clients
     {
         using var response = await clients.CreateClient("api").SendAsync(request, context.RequestAborted);
         var content = await response.Content.ReadAsByteArrayAsync(context.RequestAborted);
+        if (method == HttpMethod.Post && response.IsSuccessStatusCode && context.User.FindFirstValue("sub") is { } userId)
+            context.RequestServices.GetRequiredService<PortalStore>().Notify(userId, "Показание принято", "Сервер подтвердил сохранение показания телеметрии.", "/telemetry");
         return Results.Content(System.Text.Encoding.UTF8.GetString(content), response.Content.Headers.ContentType?.ToString() ?? "application/json",
             statusCode: (int)response.StatusCode);
     }

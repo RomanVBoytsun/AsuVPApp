@@ -54,6 +54,7 @@ try {
   await expect(page.getByRole('heading', { name: 'Обзор системы', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Обновить', exact: true })).toBeEnabled();
   await page.screenshot({ path: '../../artifacts/desktop.png', fullPage: true, animations: 'disabled' });
+  await page.getByRole('button', { name: /Профиль пользователя:/ }).click();
   await page.getByRole('button', { name: 'Выйти из приложения' }).click();
   await page.waitForURL('**/realms/asuvp/protocol/openid-connect/auth**');
   if (errors.length) throw new Error(errors.join('\n'));
