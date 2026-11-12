@@ -1,0 +1,32 @@
+import { chromium, expect } from '@playwright/test';
+import fs from 'node:fs/promises';
+expect.configure({ timeout: 30000 });
+const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
+const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1050 }, locale: 'ru-RU' });
+const page = await context.newPage();
+try {
+  await page.goto('https://localhost:8444/telemetry/new');
+  await page.waitForURL('**/realms/asuvp/protocol/openid-connect/auth**');
+  await page.locator('#username').fill(process.env.ASUVP_TEST_USER);
+  await page.locator('#password').fill(process.env.ASUVP_TEST_PASSWORD);
+  await page.locator('#kc-login').click();
+  await page.waitForURL('https://localhost:8444/telemetry/new');
+  await expect(page.getByRole('heading', { name: 'Новое измерение' })).toBeVisible();
+  const session = (await context.cookies()).find(c => c.name === '__Host-AsuVPApp.Session');
+  if (!session?.httpOnly || !session.secure) throw new Error('Session cookie must be secure and HttpOnly');
+  const noCsrf = await context.request.post('https://localhost:8444/bff/telemetry', { data: { value: 1 } });
+  expect(noCsrf.status()).toBe(400);
+  const id = (await page.locator('.readonly-label code').textContent()).trim();
+  await fs.writeFile('../../artifacts/qa-reading-id.txt', id);
+  await page.getByLabel('Идентификатор прибора', { exact: true }).fill('__asuvp_app_qa__');
+  await page.getByLabel('Значение', { exact: true }).fill('48.25');
+  const responsePromise = page.waitForResponse(r => r.url().endsWith('/bff/telemetry') && r.request().method() === 'POST');
+  await page.getByRole('button', { name: 'Сохранить показание' }).click();
+  const response = await responsePromise;
+  expect(response.status()).toBe(201);
+  await expect(page.getByRole('heading', { name: 'Показание сохранено' })).toBeVisible();
+  await page.getByRole('link', { name: 'Открыть журнал', exact: true }).last().click();
+  await expect(page.getByRole('button', { name: 'Обновить', exact: true })).toBeEnabled();
+  await expect(page.getByText('__asuvp_app_qa__', { exact: true })).toBeVisible();
+  console.log('E2E writer OK: secure cookie, CSRF rejection, real API save 201 and journal read.');
+} finally { await browser.close(); }
