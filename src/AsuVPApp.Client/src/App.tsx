@@ -2,12 +2,14 @@ import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react'
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3, Check, ChevronDown, ChevronRight, CircleHelp, Clock3, Database, Download, ExternalLink, FileText, Gauge, LayoutDashboard, Layers3, LoaderCircle, LogOut, Menu, Plus, Radio, RefreshCw, Search, Server, Settings2, ShieldCheck, SlidersHorizontal, Users, Wifi, X, type LucideIcon } from 'lucide-react';
 import HeaderTools from './HeaderTools';
+import Contracts from './Contracts';
+import AccessSettings, { type MyAccess } from './AccessSettings';
 import { ApiError, initials, login, request, summarize, type Health, type Reading, type Session } from './api';
 
 const formatTime = (value?: string) => value ? new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : 'Нет данных';
 const number = (value: number) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 }).format(value);
 type MenuLink = { path: string; title: string; description: string; icon: LucideIcon };
-const groups: { title: string; caption: string; links: MenuLink[] }[] = [
+const systemGroups: { title: string; caption: string; links: MenuLink[] }[] = [
   { title: 'Рабочая область', caption: 'Всё необходимое для ежедневной работы', links: [
     { path: '/', title: 'Обзор системы', description: 'Сводка и последние показания', icon: LayoutDashboard },
     { path: '/analytics', title: 'Аналитика', description: 'Динамика полученных измерений', icon: BarChart3 },
@@ -22,7 +24,21 @@ const groups: { title: string; caption: string; links: MenuLink[] }[] = [
     { path: '/access', title: 'Мой доступ', description: 'Профиль и назначенные роли', icon: ShieldCheck },
   ] },
 ];
-const pages = groups.flatMap(g => g.links);
+const navigationMenus = [
+  { title: 'Взаиморасчеты', groups: [
+    { title: 'Контрагенты', links: [
+      { path: '/settlements/counterparties', title: 'Контрагенты', description: 'Справочник организаций и индивидуальных предпринимателей', icon: Users },
+      { path: '/settlements/contracts', title: 'Договоры', description: 'Реестр договоров с контрагентами', icon: FileText },
+    ] },
+  ] },
+  { title: 'Система', groups: systemGroups },
+  { title: 'Администрирование', groups: [
+    { title: 'Настройка прав', links: [
+      { path: '/administration/access', title: 'Настройка прав', description: 'Права пользователей на просмотр, редактирование и удаление', icon: ShieldCheck },
+    ] },
+  ] },
+];
+const pages = navigationMenus.flatMap(menu => menu.groups.flatMap(group => group.links));
 
 export default function App() {
   const [session, setSession] = useState<Session | null>(null);
@@ -46,7 +62,7 @@ export default function App() {
 function Brand() { return <Link className="brand" to="/" aria-label="АСУ ВП — главная"><span className="brand-mark" aria-hidden="true"><i/><i/><i/></span><span>АСУ<span className="brand-light"> ВП</span><small>ОНЛАЙН · РАБОЧЕЕ ПРОСТРАНСТВО</small></span></Link>; }
 
 function Workspace({ session }: { session: Session }) {
-  const { pathname } = useLocation();
+  const { pathname, search } = useLocation();
   const [open, setOpen] = useState<number | null>(null);
   const [mobile, setMobile] = useState(false);
   const closeTimer = useRef<ReturnType<typeof setTimeout> | null>(null);
@@ -58,6 +74,27 @@ function Workspace({ session }: { session: Session }) {
   const [healthError, setHealthError] = useState('');
   const [updated, setUpdated] = useState<string>();
   const [query, setQuery] = useState('');
+  const [access, setAccess] = useState<MyAccess | null>(null);
+  const [accessError, setAccessError] = useState('');
+  const loadAccess = useCallback(async () => {
+    try { setAccess(await request<MyAccess>('/bff/access/me')); setAccessError(''); }
+    catch { setAccessError('Не удалось проверить права доступа.'); }
+  }, []);
+  useEffect(() => { void loadAccess(); const timer = setInterval(() => { if (!document.hidden) void loadAccess(); }, 15000); return () => clearInterval(timer); }, [loadAccess]);
+  const canOpen = (path: string) => path === '/administration/access' ? access?.isAdministrator === true
+    : path === '/settlements/counterparties' ? access?.permissions.counterparties?.view === true
+    : path === '/settlements/contracts' ? (access?.permissions['contracts.client']?.view || access?.permissions['contracts.partner']?.view) === true : true;
+  const visibleMenus = navigationMenus.map(menu => ({ ...menu, groups: menu.groups.map(group => ({ ...group, links: group.links.filter(link => canOpen(link.path)) })).filter(group => group.links.length) })).filter(menu => menu.groups.length);
+  const visiblePages = visibleMenus.flatMap(menu => menu.groups.flatMap(group => group.links));
+  const menuSignature = visibleMenus.map(menu => menu.title).join('|');
+  useEffect(() => { setOpen(null); }, [menuSignature]);
+  const restrictedPage = pathname.startsWith('/settlements/') || pathname.startsWith('/administration/');
+  const contractTypes = [
+    { id: 'client', title: 'Организации перевозок', resource: 'contracts.client' },
+    { id: 'partner', title: 'С экспедиторами', resource: 'contracts.partner' },
+  ].filter(type => access?.permissions[type.resource]?.view);
+  const contractType = new URLSearchParams(search).get('type') ?? contractTypes[0]?.id;
+  const selectedContract = contractTypes.find(type => type.id === contractType);
   const canRead = session.roles.includes('asu_telemetry_reader');
   const canWrite = session.roles.includes('asu_telemetry_writer');
   const current = pages.find(p => p.path === pathname);
@@ -95,24 +132,26 @@ function Workspace({ session }: { session: Session }) {
       <Brand/>
       <div className={'navigation ' + (mobile ? 'mobile-open' : '')} ref={navRef} onMouseEnter={keepOpen} onMouseLeave={closeSoon}
         onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setOpen(null); }}>
-        <nav aria-label="Основная навигация">{groups.map((group, index) => <button key={group.title}
-          className={'nav-trigger ' + (open === index ? 'is-open ' : '') + (group.links.some(l => l.path === pathname) ? 'is-current' : '')}
+        <nav aria-label="Основная навигация">{visibleMenus.map((menu, index) => <button key={menu.title}
+          className={'nav-trigger ' + (open === index ? 'is-open ' : '') + (menu.groups.some(group => group.links.some(link => link.path === pathname)) ? 'is-current' : '')}
           aria-expanded={open === index} aria-controls={'mega-' + index}
-          onMouseEnter={() => { keepOpen(); setOpen(index); }} onClick={() => setOpen(open === index ? null : index)}
-          onKeyDown={e => { if (e.key === 'ArrowDown') { e.preventDefault(); setOpen(index); setTimeout(() => navRef.current?.querySelector<HTMLAnchorElement>('#mega-' + index + ' a')?.focus(), 0); } }}>
-          {group.title}<ChevronDown size={14}/></button>)}</nav>
-        {open !== null && <section id={'mega-' + open} className="mega-panel" aria-label={groups[open].title}>
-          <div className="mega-heading"><span className="eyebrow">{groups[open].title}</span><h2>Ваш следующий шаг</h2><p>{groups[open].caption}</p><div className="mega-note"><ShieldCheck size={18}/>Единый вход. Доступ по ролям.</div></div>
-          <div className="mega-links">{groups[open].links.map(item => <Link className="mega-link" to={item.path} key={item.path} onClick={() => setOpen(null)}><span className="menu-icon"><item.icon size={21}/></span><span><strong>{item.title}</strong><small>{item.description}</small></span><ArrowUpRight size={16}/></Link>)}</div>
+          onMouseEnter={() => { keepOpen(); setOpen(index); }} onClick={() => setOpen(index)}
+          onKeyDown={event => { if (event.key === 'ArrowDown') { event.preventDefault(); setOpen(index); setTimeout(() => navRef.current?.querySelector<HTMLAnchorElement>('#mega-' + index + ' a')?.focus(), 0); } }}>
+          {menu.title}<ChevronDown size={14}/></button>)}</nav>
+        {open !== null && visibleMenus[open] && <section id={'mega-' + open} className="mega-panel grouped-mega" data-groups={visibleMenus[open].groups.length} aria-label={visibleMenus[open].title}>
+          <div className="mega-group-grid">{visibleMenus[open].groups.map((group, index) => <section className="mega-column" key={group.title} aria-labelledby={'mega-group-' + open + '-' + index}>
+            <h2 id={'mega-group-' + open + '-' + index}>{group.title}</h2>
+            <div className="mega-column-links">{group.links.map(link => <NavLink end={link.path === '/'} className="mega-section-link" to={link.path} key={link.path} onClick={() => setOpen(null)}>{link.title}</NavLink>)}</div>
+          </section>)}</div>
         </section>}
       </div>
-      <HeaderTools session={session} sections={pages} onLogout={logout} mobile={mobile} onMobile={() => setMobile(!mobile)}/>
+      <HeaderTools session={session} sections={visiblePages} onLogout={logout} mobile={mobile} onMobile={() => setMobile(!mobile)}/>
     </div></header>
     {open !== null && <button className="menu-scrim" aria-label="Закрыть меню" onClick={() => setOpen(null)} tabIndex={-1}/>}
     <main className="main">
       <div className="breadcrumb"><Link to="/">Рабочее пространство</Link><ChevronRight size={13}/><span>{current?.title ?? 'Страница не найдена'}</span><span className="breadcrumb-date">{new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</span></div>
-      
-      <section className="page-heading"><div><span className="eyebrow">АСУ ВП / ОПЕРАТИВНЫЙ КОНТРОЛЬ</span><h1>{current?.title ?? 'Страница не найдена'}</h1><p>{pathname === '/' ? 'Данные, приборы и состояние системы — в одном пространстве.' : current?.description}</p></div><div className="page-actions"><button className="secondary" disabled={loading} onClick={() => void refresh()}><RefreshCw size={16} className={loading ? 'spin' : ''}/>Обновить</button><Link className={'primary ' + (!canWrite ? 'subtle-primary' : '')} to="/telemetry/new"><Plus size={17}/>Передать показание</Link></div></section>
+
+      <section className="page-heading"><div><span className="eyebrow">АСУ ВП / ОПЕРАТИВНЫЙ КОНТРОЛЬ</span><h1>{current?.title ?? 'Страница не найдена'}</h1><p>{pathname === '/' ? 'Данные, приборы и состояние системы — в одном пространстве.' : current?.description}</p></div>{!restrictedPage && <div className="page-actions"><button className="secondary" disabled={loading} onClick={() => void refresh()}><RefreshCw size={16} className={loading ? 'spin' : ''}/>Обновить</button><Link className={'primary ' + (!canWrite ? 'subtle-primary' : '')} to="/telemetry/new"><Plus size={17}/>Передать показание</Link></div>}</section>
       {error && <div className="notice error" role="alert"><CircleHelp size={19}/><span>{error}</span><button onClick={() => void refresh()}>Повторить</button></div>}
       {!canRead && ['/', '/telemetry', '/analytics', '/meters'].includes(pathname) && <div className="notice"><ShieldCheck size={18}/><span>Для просмотра измерений необходима роль <strong>asu_telemetry_reader</strong>. Обратитесь к администратору.</span></div>}
       {pathname === '/' && <>
@@ -125,6 +164,11 @@ function Workspace({ session }: { session: Session }) {
       {pathname === '/meters' && <section className="card"><div className="section-heading"><div><h2>Приборы в выборке</h2><p>Это приборы из последних 10 записей, а не полный реестр оборудования.</p></div><Radio size={21}/></div><div className="meter-grid">{[...new Set(readings.map(r => r.meterId))].map(id => { const items = readings.filter(r => r.meterId === id); return <div className="meter-card" key={id}><span className="menu-icon"><Radio size={20}/></span><h3>{id}</h3><p>{items.length} записей в выборке</p><strong>{number(items[0].value)}</strong><small>Последнее полученное показание</small></div>; })}</div>{!readings.length && <Empty title="Приборы ещё не появились" text="Они появятся здесь после получения телеметрии."/>}</section>}
       {pathname === '/system' && <div className="two-column"><SystemCard health={health} error={healthError}/><section className="card information"><span className="menu-icon"><Server size={22}/></span><h2>Подключённый контур</h2><dl><dt>Система авторизации</dt><dd>Keycloak / asuvp</dd><dt>Сервер данных</dt><dd>AsuVPApi</dd><dt>Транспорт</dt><dd>HTTPS · серверная сессия</dd></dl><p>Проверка готовности отражает доступность PostgreSQL и Keycloak со стороны API.</p></section></div>}
       {pathname === '/access' && <section className="card access-page"><span className="avatar large">{initials(session.name)}</span><div><span className="eyebrow">ПРОФИЛЬ ПОЛЬЗОВАТЕЛЯ</span><h2>{session.name}</h2><p>{session.username}</p><a className="secondary password-button" href="/auth/change-password"><ShieldCheck size={16}/>Сменить пароль в Keycloak</a><h3>Назначенные роли</h3><div className="role-list">{session.roles.map(role => <span className="role" key={role}><ShieldCheck size={14}/>{role}</span>)}</div><div className="permission-list"><p><span className={canRead ? 'good' : 'muted'}>{canRead ? <Check size={17}/> : <X size={17}/>}</span>Чтение телеметрии</p><p><span className={canWrite ? 'good' : 'muted'}>{canWrite ? <Check size={17}/> : <X size={17}/>}</span>Передача показаний</p></div><button className="secondary" onClick={logout}><LogOut size={16}/>Завершить сессию</button></div></section>}
+      {pathname === '/settlements/counterparties' && canOpen(pathname) && <section className="card business-placeholder"><Users size={34}/><h2>Справочник контрагентов</h2><p>Раздел подготовлен. Ведение карточек организаций и индивидуальных предпринимателей будет доступно после настройки справочника.</p></section>}
+      {pathname === '/settlements/contracts' && canOpen(pathname) && <section className="card contract-section"><nav className="contract-type-tabs" aria-label="Типы договоров">{contractTypes.map(type => <Link className={type.id === contractType ? 'active' : ''} key={type.id} to={'/settlements/contracts?type=' + type.id}>{type.title}</Link>)}</nav>{selectedContract ? <Contracts type={selectedContract.id} types={contractTypes}/> : <div className="business-placeholder"><ShieldCheck size={32}/><h2>Нет доступа к этому типу договоров</h2><p>Выберите разрешённый тип или обратитесь к администратору.</p></div>}</section>}
+      {restrictedPage && !access && <div className="notice"><LoaderCircle size={17} className="spin"/>{accessError || 'Проверяем права доступа…'}</div>}
+      {restrictedPage && access && !canOpen(pathname) && <section className="card business-placeholder"><ShieldCheck size={32}/><h2>Доступ закрыт</h2><p>У вашей учётной записи нет права на просмотр этого раздела. Обратитесь к администратору.</p></section>}
+      {pathname === '/administration/access' && access?.isAdministrator && <AccessSettings session={session}/>}
       {!current && <Empty title="Страница не найдена" text="Выберите раздел в верхнем меню."/>}
       <footer><span><span className="footer-dot"/>АСУ ВП <span className="footer-separator">/</span> Рабочее пространство</span><span>{loading ? 'Обновление…' : 'Проверено: ' + (updated ? new Date(updated).toLocaleTimeString('ru-RU') : '—')}</span></footer>
     </main>

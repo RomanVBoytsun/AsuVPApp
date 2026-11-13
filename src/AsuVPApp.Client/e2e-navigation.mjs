@@ -1,0 +1,54 @@
+import { chromium, expect } from '@playwright/test';
+expect.configure({timeout:30000});
+const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
+const context=await browser.newContext({ignoreHTTPSErrors:true,viewport:{width:1440,height:1050},locale:'ru-RU'});
+const page=await context.newPage();
+try {
+ // Navigation layout fixture; real access authorization is covered by server tests.
+ await page.route('**/bff/access/me',r=>r.fulfill({json:{isAdministrator:false,permissions:Object.fromEntries(['counterparties','contracts.client','contracts.partner'].map(id=>[id,{view:true,edit:false,delete:false}]))}}));
+ await page.goto('https://localhost:8444/');
+ await page.waitForURL('**/realms/asuvp/protocol/openid-connect/auth**');
+ await page.locator('#username').fill(process.env.ASUVP_TEST_USER);
+ await page.locator('#password').fill(process.env.ASUVP_TEST_PASSWORD);
+ await page.locator('#kc-login').click();
+ await page.waitForURL('https://localhost:8444/');
+ const nav=page.getByRole('navigation',{name:'Основная навигация'});
+ await expect(nav.getByRole('button')).toHaveCount(2);
+ await expect(nav.getByRole('button').first()).toHaveText('Взаиморасчеты');
+ await nav.getByRole('button',{name:'Система',exact:true}).hover();
+ await expect(page.locator('.mega-column h2')).toHaveText(['Рабочая область','Телеметрия','Система']);
+ await expect(page.locator('.mega-section-link')).toHaveCount(7);
+ await page.screenshot({path:'../../artifacts/navigation-system.png',fullPage:true,animations:'disabled'});
+ await page.locator('.grouped-mega').getByRole('link',{name:'Журнал показаний',exact:true}).click();
+ await expect(page).toHaveURL('https://localhost:8444/telemetry');
+ await nav.getByRole('button',{name:'Взаиморасчеты',exact:true}).hover();
+ await expect(page.locator('.mega-column h2')).toHaveText(['Контрагенты']);
+ await expect(page.locator('.mega-section-link')).toHaveText(['Контрагенты','Договоры']);
+ await page.screenshot({path:'../../artifacts/navigation-settlements.png',fullPage:true,animations:'disabled'});
+ await page.locator('.grouped-mega').getByRole('link',{name:'Контрагенты',exact:true}).click();
+ await expect(page).toHaveURL('https://localhost:8444/settlements/counterparties');
+ await expect(page.getByRole('heading',{name:'Справочник контрагентов',exact:true})).toBeVisible();
+ await expect(page.locator('.page-actions')).toHaveCount(0);
+ await page.keyboard.press('Control+k');
+ await page.getByRole('textbox',{name:'Поиск раздела'}).fill('договоры');
+ await page.keyboard.press('Enter');
+ await expect(page).toHaveURL('https://localhost:8444/settlements/contracts');
+ await expect(page.getByRole('heading',{name:'Договоры',exact:true})).toBeVisible();
+ await nav.getByRole('button',{name:'Система',exact:true}).focus();
+ await page.keyboard.press('ArrowDown');
+ await expect(page.locator('.grouped-mega').getByRole('link',{name:'Обзор системы',exact:true})).toBeFocused();
+ await page.keyboard.press('Enter');
+ await expect(page).toHaveURL('https://localhost:8444/');
+ await page.setViewportSize({width:390,height:844});
+ await page.getByRole('button',{name:'Открыть меню'}).click();
+ await nav.getByRole('button',{name:'Система',exact:true}).click();
+ await page.locator('.grouped-mega').getByRole('link',{name:'Состояние сервисов',exact:true}).click();
+ await expect(page).toHaveURL('https://localhost:8444/system');
+ await page.getByRole('button',{name:'Открыть меню'}).click();
+ await nav.getByRole('button',{name:'Взаиморасчеты',exact:true}).click();
+ await expect(page.locator('.grouped-mega').getByRole('link',{name:'Договоры',exact:true})).toBeVisible();
+ if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw new Error('Mobile overflow');
+ await page.screenshot({path:'../../artifacts/navigation-mobile.png',fullPage:true,animations:'disabled'});
+ console.log('Navigation E2E OK: menu order, groups, links, search, keyboard and mobile.');
+} catch(error){await page.screenshot({path:'../../artifacts/navigation-failure.png',fullPage:true});throw error}
+finally{await browser.close()}

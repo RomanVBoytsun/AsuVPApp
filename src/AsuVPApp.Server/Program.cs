@@ -15,7 +15,9 @@ var builder = WebApplication.CreateBuilder(args);
 builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, reloadOnChange: false)
     .AddEnvironmentVariables();
 builder.Services.AddMemoryCache();
+
 builder.Services.AddSingleton<SessionStore>();
+
 builder.Services.AddSingleton(sp => new PortalStore(
     builder.Configuration["Portal:DataDirectory"] ?? Path.Combine(builder.Environment.ContentRootPath, "App_Data")));
 builder.Services.AddRateLimiter(options =>
@@ -140,7 +142,7 @@ app.Use(async (context, next) =>
     context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' http://localhost:8080";
     if (context.Request.Path.StartsWithSegments("/auth") || context.Request.Path.StartsWithSegments("/bff"))
         context.Response.Headers.CacheControl = "no-store";
-    if (context.Request.Path.StartsWithSegments("/bff/portal") &&
+    if ((context.Request.Path.StartsWithSegments("/bff/portal") || context.Request.Path.StartsWithSegments("/bff/admin")) &&
         context.Features.Get<Microsoft.AspNetCore.Http.Features.IHttpMaxRequestBodySizeFeature>() is { IsReadOnly: false } limit)
         limit.MaxRequestBodySize = 16 * 1024;
     await next();
@@ -182,6 +184,8 @@ app.MapGet("/auth/change-password", () =>
     return Results.Challenge(properties, [OpenIdConnectDefaults.AuthenticationScheme]);
 }).RequireAuthorization();
 app.MapPortalEndpoints();
+app.MapAccessEndpoints();
+app.MapContractEndpoints();
 
 app.MapPost("/auth/logout", async (HttpContext context, IAntiforgery antiforgery) =>
 {

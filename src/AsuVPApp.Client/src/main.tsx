@@ -6,3 +6,5 @@ import './styles.css';
 import './portal-theme.css';
 
 createRoot(document.getElementById('root')!).render(<React.StrictMode><BrowserRouter><App /></BrowserRouter></React.StrictMode>);
+
+import './navigation.css';

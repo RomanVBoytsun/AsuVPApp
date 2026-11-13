@@ -7,7 +7,7 @@ export class ApiError extends Error {
 export function login() {
   window.location.replace('/auth/login?returnUrl=' + encodeURIComponent(window.location.pathname + window.location.search));
 }
-export async function request<T>(path: string, init?: RequestInit): Promise<T> {
+export async function request<T>(path: string, init?: RequestInit, onResponse?: (response: Response) => void): Promise<T> {
   const response = await fetch(path, { credentials: 'same-origin', ...init });
   if (response.status === 401) { login(); throw new ApiError(401, 'Сессия завершена. Выполняется вход…'); }
   if (!response.ok) {
@@ -16,6 +16,7 @@ export async function request<T>(path: string, init?: RequestInit): Promise<T> {
       : response.status === 400 ? 'Проверьте заполнение полей.'
       : 'Не удалось получить ответ от API. Попробуйте ещё раз.');
   }
+  onResponse?.(response);
   return response.json() as Promise<T>;
 }
 export function summarize(readings: Reading[]) {
