@@ -1,0 +1,12 @@
+.query-statistics { position: relative; flex: 0 0 auto; display: flex; align-items: center; }
+.query-statistics-button { display: grid; place-items: center; width: 31px; height: 31px; border: 1px solid transparent; border-radius: 50%; background: transparent; color: #8d9ba5; cursor: pointer; padding: 0; }
+.query-statistics-button:hover, .query-statistics-button[aria-expanded=true] { color: #168fcb; background: #edf9ff; border-color: #c9e7f5; }
+.query-statistics-panel { position: absolute; right: 0; top: calc(100% + 9px); width: 330px; max-width: calc(100vw - 50px); z-index: 30; background: white; border: 1px solid #dce5ea; border-radius: 12px; padding: 17px 18px; box-shadow: 0 8px 28px #243c4926; color: #25343e; box-sizing: border-box; }
+.query-statistics-panel::before { content: ''; position: absolute; height: 10px; top: -10px; left: 0; right: 0; }
+.query-statistics-panel h3 { font-size: 13px; margin: 0 0 14px; font-weight: 600; }
+.query-statistics-panel dl { margin: 0; display: grid; gap: 12px; }
+.query-statistics-panel dl > div { display: flex; align-items: baseline; justify-content: space-between; gap: 14px; }
+.query-statistics-panel dt { font-size: 11px; color: #637580; }
+.query-statistics-panel dd { margin: 0; font-size: 12px; font-weight: 600; font-variant-numeric: tabular-nums; white-space: nowrap; }
+.query-statistics-panel p { font-size: 11px; color: #798790; line-height: 1.6; margin: 14px 0 0; }
+@media (max-width:650px) { .contracts-cards-view .contracts-toolbar { column-gap: 8px; } }

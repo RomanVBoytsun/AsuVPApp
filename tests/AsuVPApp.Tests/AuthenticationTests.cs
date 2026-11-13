@@ -22,6 +22,10 @@ public class AuthenticationTests
     [InlineData("GET", "/bff/telemetry")]
     [InlineData("POST", "/bff/telemetry")]
     [InlineData("GET", "/bff/health")]
+    [InlineData("GET", "/bff/contracts?type=client")]
+    [InlineData("GET", "/bff/access/me")]
+    [InlineData("GET", "/bff/admin/access/")]
+    [InlineData("POST", "/bff/admin/access/u1")]
     [InlineData("POST", "/auth/logout")]
     public async Task AnonymousBffCalls_Return401WithoutRedirect(string method, string path)
     {
@@ -86,6 +90,46 @@ public class AuthenticationTests
         Assert.Equal(HttpStatusCode.Forbidden, response.StatusCode);
     }
 
+    [Theory]
+    [InlineData("/bff/contracts?type=client", "/api/v1/contracts?type=client")]
+    [InlineData("/bff/contracts?type=partner", "/api/v1/contracts?type=partner")]
+    [InlineData("/bff/access/me", "/api/v1/access/me")]
+    [InlineData("/bff/admin/access/", "/api/v1/admin/access/")]
+    public async Task BusinessEndpointsForwardServerToken(string path, string upstream)
+    {
+        using var factory = Factory(); using var client = Client(factory);
+        client.DefaultRequestHeaders.Add("X-Test-User", "1");
+        using var response = await client.GetAsync(path);
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        Assert.Equal(upstream, (await response.Content.ReadFromJsonAsync<JsonElement>()).GetProperty("path").GetString());
+        Assert.Equal("db;dur=12.50", response.Headers.GetValues("Server-Timing").Single());
+    }
+
+    [Theory]
+    [InlineData(HttpStatusCode.Unauthorized)]
+    [InlineData(HttpStatusCode.Forbidden)]
+    [InlineData(HttpStatusCode.ServiceUnavailable)]
+    public async Task ContractsPreserveApiStatus(HttpStatusCode status)
+    {
+        using var factory = Factory(status); using var client = Client(factory);
+        client.DefaultRequestHeaders.Add("X-Test-User", "1");
+        using var response = await client.GetAsync("/bff/contracts?type=client");
+        Assert.Equal(status, response.StatusCode);
+    }
+
+    [Fact]
+    public async Task AccessWritesStillRequireCsrfBeforeCallingApi()
+    {
+        using var factory = Factory(); using var client = Client(factory);
+        client.DefaultRequestHeaders.Add("X-Test-User", "1");
+        using var rejected = await client.PostAsJsonAsync("/bff/admin/access/u1", new { version = 0 });
+        Assert.Equal(HttpStatusCode.BadRequest, rejected.StatusCode);
+        var session = await client.GetFromJsonAsync<JsonElement>("/auth/session");
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", session.GetProperty("csrfToken").GetString());
+        using var response = await client.PostAsJsonAsync("/bff/admin/access/u1", new { version = 0 });
+        Assert.Equal(HttpStatusCode.Created, response.StatusCode);
+    }
+
     private static HttpClient Client(WebApplicationFactory<Program> factory)
         => factory.CreateClient(new WebApplicationFactoryClientOptions { BaseAddress = new Uri("https://localhost"), AllowAutoRedirect = false });
 
@@ -118,7 +162,8 @@ public class AuthenticationTests
             Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
             Assert.Equal("server-only-token", request.Headers.Authorization?.Parameter);
             return Task.FromResult(new HttpResponseMessage(status ?? (request.Method == HttpMethod.Post ? HttpStatusCode.Created : HttpStatusCode.OK))
-            { Content = new StringContent("{}", System.Text.Encoding.UTF8, "application/json") });
+            { Content = new StringContent(JsonSerializer.Serialize(new { path = request.RequestUri!.PathAndQuery }), System.Text.Encoding.UTF8, "application/json"),
+                Headers = { { "Server-Timing", "db;dur=12.50" } } });
         }
     }
 

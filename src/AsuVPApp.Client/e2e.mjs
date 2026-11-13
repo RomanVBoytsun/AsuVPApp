@@ -25,7 +25,7 @@ try {
   await expect(page.getByRole('heading', { name: 'Обзор системы', exact: true })).toBeVisible();
   await expect(page.getByRole('button', { name: 'Обновить', exact: true })).toBeEnabled();
   await expect(page.getByText('В норме', { exact: true })).toBeVisible();
-  await page.getByRole('button', { name: 'Телеметрия', exact: true }).hover();
+  await page.getByRole('button', { name: 'Система', exact: true }).hover();
   await expect(page.locator('.mega-panel')).toBeVisible();
   await page.getByRole('link', { name: /Журнал показаний/ }).click();
   await expect(page).toHaveURL('https://localhost:8444/telemetry');
