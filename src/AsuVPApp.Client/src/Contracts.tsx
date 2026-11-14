@@ -3,6 +3,7 @@ import { CalendarDays, Pencil, Trash2, Printer, ExternalLink, ChevronDown, Chevr
 import { request } from './api';
 import { useNavigate } from 'react-router-dom';
 import ContractFilter from './ContractFilter';
+import ContractDetails from './ContractDetails';
 import { defaultFilters, emptyFilters, filterCount, matchesFilters, sameFilters, type ContractFilters } from './contract-filters';
 import './contracts.css';
 import { contractFinance, money } from './contract-finance';
@@ -34,16 +35,16 @@ export function filterContracts(rows: Contract[], query: string, status: string,
     });
 }
 
-function ContractCard({ row }: { row: Contract }) {
+function ContractCard({ row, onView }: { row: Contract; onView: (row: Contract) => void }) {
   const [expanded, setExpanded] = useState(false);
   const detailsId = 'contract-' + row.id;
   const finance = contractFinance(row.date);
   const balanceClass = finance.balance === null ? 'unknown' : finance.balance < 0 ? 'negative' : 'positive';
   const later = () => window.alert('Будет сделано позже');
-  return <article className={'contract-card' + (expanded ? ' is-expanded' : '')}>
+  return <article className={'contract-card agreement-card ' + (finance.balance !== null && finance.balance < 0 ? 'agreement-inactive' : finance.balance === null ? 'agreement-unknown' : 'agreement-active') + (expanded ? ' is-expanded' : '')}>
     <div className="contract-card-main">
-      <div className="contract-title-line"><span className={'contract-indicator ' + (row.isActive ? 'active' : 'inactive')} role="img" aria-label={row.isActive ? 'Договор действующий' : 'Договор не действующий'} title={row.isActive ? 'Действует' : 'Не действует'}/>
-        <h3><button type="button" className="contract-title" aria-expanded={expanded} aria-controls={detailsId} onClick={() => setExpanded(!expanded)}>{row.name || row.number || 'Договор без номера'}</button></h3>
+      <div className="contract-title-line">
+        <h3><button type="button" className="contract-title" aria-haspopup="dialog" onClick={() => onView(row)}>{row.name || row.number || 'Договор без номера'}</button></h3>
       </div>
       <p className="contract-template">{text(row.template)}</p>
       {expanded && <div className="contract-status-line">Статус: <span className={'contract-status-pill ' + (row.isActive ? 'active' : 'inactive')}>{row.isActive ? 'Действует' : 'Не действует'}</span></div>}
@@ -66,7 +67,7 @@ function ContractCard({ row }: { row: Contract }) {
     <div className="contract-actions" aria-label="Действия с договором">
       {expanded && <><button onClick={later}><Pencil size={13}/>Редактировать</button><button onClick={later}>Действие<ChevronDown size={12}/></button><button onClick={later}><Copy size={13}/>Создать копию</button><button onClick={later}><Trash2 size={13}/>Удалить</button></>}
       {!expanded && <><button className="contract-icon-action" aria-label="Редактировать договор" title="Редактировать" onClick={later}><Pencil size={14}/></button><button className="contract-icon-action" aria-label="Удалить договор" title="Удалить" onClick={later}><Trash2 size={14}/></button></>}
-      <button className="contract-icon-action" aria-label="Печать договора" title="Печать" onClick={later}><Printer size={15}/></button><button className="contract-icon-action" aria-label="Открыть договор" title="Открыть" onClick={later}><ExternalLink size={15}/></button>
+      <button className="contract-icon-action" aria-label="Печать договора" title="Печать" onClick={later}><Printer size={15}/></button><button className="contract-icon-action" aria-label="Открыть договор" title="Открыть" onClick={() => onView(row)}><ExternalLink size={15}/></button>
     </div>
   </article>;
 }
@@ -78,6 +79,7 @@ export default function Contracts({ type, types }: { type: string; types: {id: s
   const [query, setQuery] = useState('');
   const [filters, setFilters] = useState<ContractFilters>(defaultFilters);
   const [filterOpen, setFilterOpen] = useState(false);
+  const [viewContract, setViewContract] = useState<Contract | null>(null);
   const navigate = useNavigate();
   const activeCount = filterCount(filters);
   const [sort, setSort] = useState('newest');
@@ -124,6 +126,7 @@ export default function Contracts({ type, types }: { type: string; types: {id: s
   const currentPage = Math.min(page, pages);
   const visible = filtered.slice((currentPage - 1) * pageSize, currentPage * pageSize);
   return <div className="contracts-register contracts-cards-view">
+    {viewContract && <ContractDetails contract={viewContract} onClose={() => setViewContract(null)}/>}
     {filterOpen && <ContractFilter value={filters} type={type} types={types} onClose={() => setFilterOpen(false)} onApply={applyFilters}/>}
     <div className="contracts-toolbar">
       <button type="button" className="contracts-tool-button" onClick={() => window.alert('Будет сделано позже')}><Plus size={15}/><span>Добавить</span></button>
@@ -137,7 +140,7 @@ export default function Contracts({ type, types }: { type: string; types: {id: s
     {loading ? <div className="empty" role="status"><LoaderCircle className="spin" size={24}/><p>Загружаем договоры…</p></div>
       : error ? <div className="empty" role="alert"><p>{error}</p><button className="secondary" onClick={() => setRevision(value => value + 1)}>Повторить</button></div>
       : !filtered.length ? <div className="empty"><h3>Договоры не найдены</h3><p>{query || activeCount > 0 ? 'Измените условия поиска или статус.' : 'Для выбранного типа договоров записей нет.'}</p></div>
-      : <><div className="contract-card-list">{visible.map(row => <ContractCard key={row.id} row={row}/>)}</div>
+      : <><div className="contract-card-list">{visible.map(row => <ContractCard key={row.id} row={row} onView={setViewContract}/>)}</div>
       <div className="contracts-pagination"><span>Показано {(currentPage - 1) * pageSize + 1}–{Math.min(currentPage * pageSize, filtered.length)} из {filtered.length.toLocaleString('ru-RU')}</span>
         <div><button aria-label="Предыдущая страница" disabled={currentPage === 1} onClick={() => setPage(currentPage - 1)}><ChevronLeft size={17}/></button><span>{currentPage} / {pages}</span><button aria-label="Следующая страница" disabled={currentPage === pages} onClick={() => setPage(currentPage + 1)}><ChevronRight size={17}/></button></div>
       </div></>}

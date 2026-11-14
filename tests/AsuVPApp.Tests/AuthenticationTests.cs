@@ -23,6 +23,7 @@ public class AuthenticationTests
     [InlineData("POST", "/bff/telemetry")]
     [InlineData("GET", "/bff/health")]
     [InlineData("GET", "/bff/contracts?type=client")]
+    [InlineData("GET", "/bff/counterparties")]
     [InlineData("GET", "/bff/access/me")]
     [InlineData("GET", "/bff/admin/access/")]
     [InlineData("POST", "/bff/admin/access/u1")]
@@ -92,6 +93,7 @@ public class AuthenticationTests
 
     [Theory]
     [InlineData("/bff/contracts?type=client", "/api/v1/contracts?type=client")]
+    [InlineData("/bff/counterparties", "/api/v1/counterparties")]
     [InlineData("/bff/contracts?type=partner", "/api/v1/contracts?type=partner")]
     [InlineData("/bff/access/me", "/api/v1/access/me")]
     [InlineData("/bff/admin/access/", "/api/v1/admin/access/")]

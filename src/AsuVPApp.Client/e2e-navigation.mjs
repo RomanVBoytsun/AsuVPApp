@@ -27,7 +27,7 @@ try {
  await page.screenshot({path:'../../artifacts/navigation-settlements.png',fullPage:true,animations:'disabled'});
  await page.locator('.grouped-mega').getByRole('link',{name:'Контрагенты',exact:true}).click();
  await expect(page).toHaveURL('https://localhost:8444/settlements/counterparties');
- await expect(page.getByRole('heading',{name:'Справочник контрагентов',exact:true})).toBeVisible();
+ await expect(page.getByRole('heading',{name:'Контрагенты',exact:true})).toBeVisible();
  await expect(page.locator('.page-actions')).toHaveCount(0);
  await page.keyboard.press('Control+k');
  await page.getByRole('textbox',{name:'Поиск раздела'}).fill('договоры');

@@ -101,6 +101,29 @@ try {
   await page.keyboard.press('Escape');
   await expect(dialog).toHaveCount(0);
   await page.setViewportSize({width:1200,height:1000});
+  const contractName = page.getByRole('button', { name: 'Договор организации перевозок № Д-23', exact: true });
+  const beforeViewRequests = contractRequests;
+  await contractName.click();
+  const view = page.getByRole('dialog', { name: 'Просмотр договора' });
+  await expect(view).toBeVisible();
+  await expect(view).toContainText('Договор организации перевозок № Д-23');
+  await expect(view.getByRole('region', { name: 'Заказчик', exact: true })).toContainText('1234567890');
+  await expect(view.getByRole('region', { name: 'Исполнитель', exact: true })).toContainText('9876543210');
+  await expect(view).toContainText('Бессрочно');
+  await expect(view).toContainText(/-50\s*000,00/);
+  await page.screenshot({path:'../../artifacts/contract-view-desktop.png'});
+  await page.keyboard.press('Escape');
+  await expect(view).toHaveCount(0);
+  await expect(contractName).toBeFocused();
+  expect(contractRequests).toBe(beforeViewRequests);
+  await expect(page.getByRole('button', { name: 'Подробнее о договоре Д-23', exact: true })).toHaveAttribute('aria-expanded','false');
+  await page.setViewportSize({width:390,height:844});
+  await contractName.click();
+  await expect(view).toBeVisible();
+  if(await view.evaluate(el=>el.scrollWidth>el.clientWidth))throw Error('Contract view mobile overflow');
+  await page.screenshot({path:'../../artifacts/contract-view-mobile.png'});
+  await view.getByRole('button',{name:'Закрыть',exact:true}).click();
+  await page.setViewportSize({width:1200,height:1000});
   await page.getByRole('button', { name: 'Подробнее о договоре Д-23', exact: true }).click();
   await expect(page.locator('.contract-details')).toContainText('1234567890');
   await expect(page.locator('.contract-card').first()).toContainText('Бессрочно');
@@ -121,13 +144,16 @@ try {
   await expect(zeroCard.locator('.contract-balance')).toHaveClass(/positive/);
   await expect(firstCard.locator('.contract-movement')).toContainText(/450\s*000,00/);
   await expect(firstCard.locator('.contract-movement')).toContainText(/400\s*000,00/);
-  for (const name of ['Редактировать', 'Действие', 'Создать копию', 'Удалить', 'Печать договора', 'Открыть договор']) {
+  for (const name of ['Редактировать', 'Действие', 'Создать копию', 'Удалить', 'Печать договора']) {
     const message = page.waitForEvent('dialog');
     const click = firstCard.getByRole('button', { name, exact: true }).click();
     const popup = await message;
     expect(popup.message()).toBe('Будет сделано позже');
     await popup.accept(); await click;
   }
+  await firstCard.getByRole('button',{name:'Открыть договор',exact:true}).click();
+  await expect(view).toBeVisible();
+  await view.getByRole('button',{name:'Закрыть карточку договора',exact:true}).click();
   await firstCard.screenshot({ path: '../../artifacts/contract-expanded.png' });
   await firstCard.getByRole('button', { name: 'Свернуть Д-23', exact: true }).click();
   await firstCard.screenshot({ path: '../../artifacts/contract-collapsed.png' });
