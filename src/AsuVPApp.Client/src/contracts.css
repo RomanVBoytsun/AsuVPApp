@@ -134,3 +134,11 @@
 
 .contracts-search-clear { display: grid; place-items: center; flex: 0 0 24px; width: 24px; height: 24px; padding: 0; border: 0; border-radius: 5px; background: transparent; color: #8d9ba5; cursor: pointer; }
 .contracts-search-clear:hover { color: #168fcb; background: #edf9ff; }
+
+.agreement-card { position: relative; isolation: isolate; margin-left: 12px; }
+.agreement-card::before { content: ''; position: absolute; left: -14px; top: 0; width: 14px; height: 114px; max-height: calc(100% - 22px); border-radius: 12px 0 0 12px; box-shadow: 0 2px 2px #0002; }
+.agreement-card.agreement-active::before { background: #9fe1b3; }
+.agreement-card.agreement-inactive::before { background: #ff979c; }
+.agreement-card .contract-title-line { margin-left: 25px; }
+
+.agreement-card.agreement-unknown::before { background: #c4c9cd; }

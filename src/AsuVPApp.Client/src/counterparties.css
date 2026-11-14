@@ -1,0 +1,99 @@
+﻿.cp-card { grid-template-columns: minmax(0,1fr) 110px; }
+.cp-main { min-width: 0; }
+.cp-title { display: flex; align-items: flex-start; gap: 11px; }
+.cp-title h3 { margin: 0; font-size: 13px; line-height: 1.6; }
+.cp-icon { display: grid; place-items: center; width: 35px; height: 35px; flex: 0 0 35px; border-radius: 50%; background: #bcebf6; color: #368aa4; }
+.cp-roles { display: flex; align-items: center; flex-wrap: wrap; gap: 6px; margin-top: 7px; }
+.cp-roles > span { padding: 2px 8px; color: #1888bb; font-size: 10px; border-radius: 8px; background: #dceff9; }
+.cp-roles > .cp-archived { color: #77838c; background: #e2e8eb; }
+.cp-requisites { display: grid; grid-template-columns: repeat(3,minmax(0,1fr)); gap: 14px; margin: 16px 0 0 46px; }
+.cp-card dt { color: #77858c; font-size: 10px; }
+.cp-card dd { margin: 4px 0 0; font-size: 12px; overflow-wrap: anywhere; }
+.cp-requisites > div { border-right: 1px solid #c6d3d8; }
+.cp-requisites > div:last-child { border: 0; }
+.cp-side { display: flex; align-items: center; justify-content: flex-end; gap: 14px; }
+.cp-contract-count { display: flex; flex-direction: column; align-items: center; gap: 4px; color: #637580; }
+.cp-contract-count strong { color: #168fcb; font-size: 21px; font-weight: 500; }
+.cp-contract-count > span { font-size: 10px; }
+.cp-expand { display: grid; place-items: center; padding: 4px; border: 0; border-radius: 5px; background: transparent; color: #6d7c8c; cursor: pointer; }
+.cp-expand:hover { background: #d9eef8; }
+.is-expanded .cp-expand svg { transform: rotate(180deg); }
+.cp-expanded { margin: 17px 0 0 46px; border-top: 1px solid #d2e7f0; padding-top: 13px; }
+.cp-expanded dl { margin: 0; display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 14px; }
+.cp-full-name { color: #637580; font-size: 12px; line-height: 1.6; margin: 8px 0; overflow-wrap: anywhere; }
+.cp-dialog .cv-name > svg { color: #168fcb; flex-shrink: 0; }
+.cp-dialog.contract-filter-dialog { width: min(650px,calc(100vw - 24px)); }
+.cp-dialog.contract-filter-dialog form > footer { margin-top: 20px; }
+@media(max-width:650px) {
+ .cp-card { grid-template-columns: minmax(0,1fr); }
+ .cp-side { padding: 10px 0 0 46px; justify-content: space-between; }
+ .cp-contract-count { flex-direction: row; gap: 8px; }
+ .cp-contract-count strong { font-size: 17px; }
+ .cp-requisites { grid-template-columns: repeat(2,minmax(0,1fr)); }
+ .cp-expanded dl { grid-template-columns: minmax(0,1fr); }
+}
+.cp-dialog.contract-filter-dialog footer { justify-content: space-between; background: #edf9ff; gap: 12px; }
+
+/* Counterparty list cards follow the approved white-card template. */
+.cp-card.cp-template-card { position: relative; isolation: isolate; grid-template-columns: minmax(0,1fr) 225px; gap: 0 28px; margin-left: 12px; padding: 19px 17px 7px 39px; background: #fff; border-color: #fff; border-radius: 17px; }
+.cp-template-card::before { content: ''; position: absolute; left: -14px; top: 0; width: 14px; height: 114px; max-height: calc(100% - 22px); background: #f7ce82; border-radius: 12px 0 0 12px; box-shadow: 0 2px 2px #0002; }
+.cp-template-card .cp-full-title { margin: 0; font-size: 13px; font-weight: 400; line-height: 1.6; color: #17242b; overflow-wrap: anywhere; }
+.cp-template-card .cp-short-title { display: block; margin: 4px 0 0; padding: 0; border: 0; background: transparent; color: #008cff; font: 12px Arial,sans-serif; cursor: pointer; text-align: left; overflow-wrap: anywhere; }
+.cp-template-card .cp-short-title:hover { text-decoration: underline; }
+.cp-template-card .cp-organization-line { display: flex; align-items: center; flex-wrap: wrap; gap: 8px 50px; margin-top: 8px; color: #777f83; font-size: 12px; }
+.cp-country { display: inline-flex; align-items: center; gap: 6px; }
+.cp-country-value { display: inline-flex; align-items: center; gap: 6px; color: #637580; }
+.cp-country-value > span:last-child { font-size: 11px; }
+.cp-russian-flag { display: inline-block; width: 17px; height: 12px; border-radius: 4px; background: linear-gradient(to bottom,#fff 0 33.33%,#4285f4 33.33% 66.66%,#ff606b 66.66% 100%); }
+.cp-template-card .cp-archive-label { font-size: 10px; color: #7e878d; }
+.cp-template-card .cp-requisites { grid-template-columns: repeat(4,minmax(0,1fr)); margin: 17px 0 0; gap: 18px; }
+.cp-template-card .cp-requisites > div { min-width: 0; padding-right: 12px; }
+.cp-template-card .cp-requisites dt { font-size: 11px; color: #7a8285; }
+.cp-template-card .cp-requisites dd { font-size: 11px; color: #17242b; }
+.cp-template-card .cp-side { align-self: start; justify-content: flex-start; gap: 13px; padding: 30px 0 0; }
+.cp-active-contracts-icon { display: grid; place-items: center; width: 39px; height: 39px; flex: 0 0 39px; border-radius: 50%; background: #9cc3eb; color: #285d7f; }
+.cp-template-card .cp-contract-count { display: flex; flex-direction: column; align-items: center; min-width: 83px; gap: 3px; }
+.cp-template-card .cp-contract-count strong { color: #555; font-size: 21px; font-weight: 600; }
+.cp-template-card .cp-contract-count > span { text-align: center; font-size: 11px; line-height: 1.25; color: #777; }
+.cp-template-card .cp-expand { margin-left: auto; color: #6b7686; }
+.cp-template-card .cp-expanded { margin: 18px 0 0; padding: 0; border: 0; }
+.cp-address-label { color: #7a8285; font-size: 11px; }
+.cp-template-card .cp-expanded p { margin: 4px 0 0; font-size: 11px; color: #17242b; line-height: 1.6; overflow-wrap: anywhere; }
+.cp-template-card .contract-actions { margin-top: 9px; }
+@media(max-width:850px) {
+ .cp-card.cp-template-card { grid-template-columns: minmax(0,1fr) 180px; padding-left: 24px; column-gap: 18px; }
+ .cp-template-card .cp-requisites { grid-template-columns: repeat(2,minmax(0,1fr)); gap: 12px; }
+ .cp-template-card .cp-organization-line { gap: 8px 20px; }
+ .cp-template-card .cp-side { gap: 8px; }
+}
+@media(max-width:650px) {
+ .cp-card.cp-template-card { grid-template-columns: minmax(0,1fr); padding: 17px 14px 7px 20px; }
+ .cp-template-card .cp-side { padding-top: 17px; justify-content: flex-start; }
+ .cp-template-card .cp-contract-count { flex-direction: row; gap: 9px; }
+ .cp-template-card .cp-contract-count strong { font-size: 19px; }
+ .cp-template-card .cp-contract-count > span { text-align: left; }
+ .cp-template-card .contract-actions { gap: 7px; }
+}
+.cp-template-card .cp-full-title > button { color: inherit; font: inherit; background: transparent; border: 0; padding: 0; text-align: left; cursor: pointer; }
+.cp-template-card .cp-full-title > button:hover { color: #008cff; }
+.cp-second-name { margin: 4px 0 0; color: #008cff; font-size: 12px; overflow-wrap: anywhere; }
+.cp-template-card .cp-contract-count { position: relative; }
+.cp-count-trigger { color: #555; font: 600 21px Arial,sans-serif; padding: 0; border: 0; background: transparent; cursor: pointer; }
+.cp-count-tooltip { position: absolute; right: 0; top: calc(100% + 8px); width: max-content; max-width: min(300px,calc(100vw - 75px)); padding: 11px 13px; background: #fff; color: #25343e; border: 1px solid #dce5ea; border-radius: 9px; box-shadow: 0 5px 18px #243c4926; z-index: 8; text-align: left; }
+.cp-count-tooltip > span { display: block; font-size: 12px; line-height: 1.7; }
+.cp-russian-flag { width: 17px; height: 17px; border-radius: 50%; box-shadow: 0 0 1px #9ca7ad; }
+.cp-country-value { gap: 0; }
+.cp-country-value > span:last-child:not(.cp-russian-flag) { display: none; }
+@media(max-width:650px) { .cp-template-card .cp-contract-count { flex-direction: column; gap: 3px; } .cp-count-tooltip { right: auto; left: 0; } }
+.cp-other-flag { display: inline-flex; align-items: center; justify-content: center; width: 17px; height: 17px; overflow: hidden; border-radius: 50%; font-size: 17px; }
+
+.cp-template-card.cp-has-active::before { background: #9fe1b3; }
+.cp-template-card.cp-no-active::before { background: #c4c9cd; }
+
+.cp-card.cp-template-card { background: #edf9ff; border-color: #edf5f8; }
+
+.cp-country-value .cp-country-svg { width: 18px; height: 18px; border-radius: 50%; background-size: cover; flex-shrink: 0; box-shadow: 0 0 1px #9ca7ad; }
+.cp-country-missing { font-style: normal; }
+
+.cp-country-value { position: relative; }
+.cp-country-value > span.cp-country-tooltip:last-child { display: block; right: auto; left: 0; font-size: 12px; }
