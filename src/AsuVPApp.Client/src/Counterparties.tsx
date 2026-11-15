@@ -1,6 +1,9 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Building2, ChevronDown, ChevronLeft, ChevronRight, Eraser, ExternalLink, LoaderCircle, Pencil, Plus, Printer, FileText, RefreshCw, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { request } from './api';
+import { ContractCard, filterContracts, type Contract } from './Contracts';
+import ContractDetails from './ContractDetails';
+import CounterpartySettlements from './CounterpartySettlements';
 import QueryStatisticsButton, { type QueryStatistics } from './QueryStatistics';
 import { counterpartyFilterCount, counterpartyName, defaultCounterpartyFilters, emptyCounterpartyFilters, filterCounterparties, sameCounterpartyFilters, type Counterparty, type CounterpartyFilters } from './counterparties-data';
 import './contracts.css';
@@ -14,13 +17,19 @@ const later = () => window.alert('Будет сделано позже');
 
 function CounterpartyDialog({ title, onClose, children, footer, className = '' }: { title: string; onClose: () => void; children: ReactNode; footer?: ReactNode; className?: string }) {
   const ref = useRef<HTMLDialogElement>(null);
+  const embedded = new URLSearchParams(window.location.search).has('counterpartyId');
   const id = useId();
   useEffect(() => {
+    if(embedded)return;
     const el = ref.current!, previous = document.activeElement as HTMLElement | null;
     const overflow = document.body.style.overflow;
     el.showModal(); document.body.style.overflow = 'hidden';
     return () => { el.close(); document.body.style.overflow = overflow; if(previous?.isConnected) previous.focus(); };
   }, []);
+  if(embedded)return <section className={'contract-view-dialog cp-dialog cp-inline ' + className} aria-labelledby={id}>
+    <header className="cv-header"><div><span className="cv-eyebrow">ВЗАИМОРАСЧЁТЫ / КОНТРАГЕНТЫ</span><h2 id={id}>{title}</h2></div></header>
+    {children}{footer || <footer><button type="button" onClick={onClose}>Закрыть вкладку</button></footer>}
+  </section>;
   return <dialog ref={ref} className={'contract-view-dialog cp-dialog ' + className} aria-labelledby={id} onCancel={onClose} onClick={event => {
     if(event.target !== ref.current) return;
     const bounds = event.currentTarget.getBoundingClientRect();
@@ -30,16 +39,55 @@ function CounterpartyDialog({ title, onClose, children, footer, className = '' }
     {children}{footer || <footer><button type="button" onClick={onClose}>Закрыть</button></footer>}
   </dialog>;
 }
-function CounterpartyDetails({ row, onClose }: { row: Counterparty; onClose: () => void }) {
-  return <CounterpartyDialog title="Просмотр контрагента" onClose={onClose}><div className="cv-content">
-    <section className="cv-summary"><div className="cv-name"><Building2 size={22}/><h3>{counterpartyName(row)}</h3></div><p className="cp-full-name">{text(row.fullName)}</p><Roles row={row}/></section>
-    <section className="cv-section"><h3>Реквизиты организации</h3><dl className="cv-fields"><div><dt>Краткое наименование</dt><dd>{text(row.shortName)}</dd></div><div><dt>Полное наименование</dt><dd>{text(row.fullName)}</dd></div>
+function CounterpartyDetails({ row, onClose, statistics = null }: { row: Counterparty; onClose: () => void; statistics?: QueryStatistics | null }) {
+  const [tab,setTab] = useState(0);
+  const tabId = useId();
+  return <CounterpartyDialog title="Просмотр контрагента" onClose={onClose}>
+    <div className="cv-content">
+    <section className="cv-summary"><div className="cv-name"><Building2 size={22}/><h3>{counterpartyName(row)}</h3></div><p className="cp-full-name">{text(row.fullName)}</p><div className="cp-summary-tools"><span className={'cp-company-status ' + ((row.activeContractCount ?? 0) > 0 ? 'active' : 'inactive')}>{(row.activeContractCount ?? 0) > 0 ? 'Действующий' : 'Без договоров'}</span><QueryStatisticsButton value={statistics} loading={false} error={false} title="Статистика формирования карточки" showCount={false}/></div></section>
+    <nav className="cp-view-tabs" role="tablist" aria-label="Закладки карточки контрагента" onKeyDown={event=>{
+  const direction=event.key==='ArrowRight'?1:event.key==='ArrowLeft'?-1:0;
+  if(!direction && event.key!=='Home' && event.key!=='End')return;
+  event.preventDefault();const next=event.key==='Home'?0:event.key==='End'?3:(tab+direction+4)%4;
+  setTab(next);event.currentTarget.querySelectorAll<HTMLButtonElement>('[role="tab"]')[next]?.focus();
+}}>
+  {['Взаиморасчёты','Обзор контрагента','Договоры','История взаимоотношений'].map((title,index)=><button type="button" role="tab" id={tabId+'-tab-'+index} aria-selected={tab===index} aria-controls={tabId+'-panel'} tabIndex={tab===index?0:-1} className={'cp-view-tab'+(tab===index?' active':'')} onClick={()=>setTab(index)} key={title}>{title}</button>)}
+</nav>
+<div role="tabpanel" id={tabId+'-panel'} aria-labelledby={tabId+'-tab-'+tab}>
+{tab===0 ? <CounterpartySettlements companyId={row.id}/> : tab===1 ? <>
+<section className="cv-section"><h3>Реквизиты организации</h3><dl className="cv-fields"><div><dt>Краткое наименование</dt><dd>{text(row.shortName)}</dd></div><div><dt>Полное наименование</dt><dd>{text(row.fullName)}</dd></div>
       <div><dt>ИНН</dt><dd>{text(row.inn)}</dd></div><div><dt>КПП</dt><dd>{text(row.kpp)}</dd></div><div><dt>ОКПО</dt><dd>{text(row.okpo)}</dd></div><div><dt>ОГРН</dt><dd>{text(row.ogrn)}</dd></div><div><dt>Запись справочника</dt><dd>{row.isDeleted ? 'Архивная' : 'Актуальная'}</dd></div></dl></section>
     <section className="cv-section"><h3>Дополнительные сведения</h3><dl className="cv-fields"><div><dt>Вид организации</dt><dd>{row.entityType || 'Не указан'}</dd></div><div><dt>Страна</dt><dd>{row.countryName || 'Не указана'}</dd></div><div><dt>Адрес</dt><dd>{row.address || 'Не указан'}</dd></div><div><dt>Действующих договоров</dt><dd>{row.activeContractCount ?? 0}</dd></div></dl></section><section className="cv-section"><h3>Участие в договорах</h3><dl className="cv-fields cv-period"><div><dt>Всего договоров</dt><dd>{row.contractCount}</dd></div><div><dt>Как заказчик</dt><dd>{row.customerContractCount}</dd></div><div><dt>Как исполнитель</dt><dd>{row.performerContractCount}</dd></div></dl></section>
+  </> : tab===2 ? <CounterpartyContracts companyId={row.id}/> : <div className="cp-tab-development">В разработке</div>}</div>
   </div></CounterpartyDialog>;
 }
-function Roles({ row }: { row: Counterparty }) {
-  return <div className="cp-roles">{row.customerContractCount > 0 && <span>Заказчик</span>}{row.performerContractCount > 0 && <span>Исполнитель</span>}{row.isDeleted && <span className="cp-archived">Архивная запись</span>}</div>;
+function CounterpartyContracts({ companyId }: { companyId: string }) {
+  const [rows,setRows] = useState<Contract[]>([]);
+  const [loading,setLoading] = useState(true);
+  const [error,setError] = useState('');
+  const [query,setQuery] = useState('');
+  const [activeOnly,setActiveOnly] = useState(true);
+  const [page,setPage] = useState(1);
+  const [selected,setSelected] = useState<Contract | null>(null);
+  useEffect(()=>{
+    const controller = new AbortController();
+    setLoading(true); setError(''); setRows([]);
+    Promise.all(['client','partner'].map(type=>request<Contract[]>('/bff/contracts?type='+type+'&companyId='+encodeURIComponent(companyId), {signal:controller.signal})))
+      .then(groups=>{if(!controller.signal.aborted)setRows([...new Map(groups.flat().map(row=>[row.id,row])).values()]);})
+      .catch(error=>{if(!controller.signal.aborted)setError(error.message);})
+      .finally(()=>{if(!controller.signal.aborted)setLoading(false);});
+    return ()=>controller.abort();
+  },[companyId]);
+  const filtered = useMemo(()=>filterContracts(rows,query,activeOnly?'active':'all','newest'),[rows,query,activeOnly]);
+  const pages = Math.max(1,Math.ceil(filtered.length/20));
+  return <section className="cp-contracts" aria-label="Договоры контрагента">
+    <div className="contracts-toolbar"><label className="contracts-search"><Search size={17}/><input aria-label="Поиск договоров контрагента" placeholder="Найти договор…" value={query} onChange={event=>{setQuery(event.target.value);setPage(1);}}/>{query && <button type="button" className="contracts-search-clear" aria-label="Очистить поиск договоров" onClick={()=>{setQuery('');setPage(1);}}><Eraser size={17}/></button>}</label><label className="cp-contract-active-only"><input type="checkbox" checked={activeOnly} onChange={event=>{setActiveOnly(event.target.checked);setPage(1);}}/>Только действующие</label></div>
+    {loading ? <p role="status">Загрузка договоров…</p> : error ? <p role="alert">{error}</p> : <>
+      {filtered.length===0 ? <p>Договоры не найдены.</p> : <div className="contract-list">{filtered.slice((page-1)*20,page*20).map(row=><ContractCard key={row.id} row={row} onView={setSelected}/>)}</div>}
+      {pages>1 && <nav className="cp-contract-pagination" aria-label="Страницы договоров"><button type="button" disabled={page===1} onClick={()=>setPage(page-1)}>Назад</button><span>{page} / {pages}</span><button type="button" disabled={page===pages} onClick={()=>setPage(page+1)}>Далее</button></nav>}
+    </>}
+    {selected && <ContractDetails contract={selected} onClose={()=>setSelected(null)}/>}
+  </section>;
 }
 function CounterpartyFilter({ value, onApply, onClose }: { value: CounterpartyFilters; onApply: (value: CounterpartyFilters) => void; onClose: () => void }) {
   const [draft,setDraft] = useState({...value});
@@ -130,6 +178,7 @@ export default function Counterparties() {
     const first=requestAnimationFrame(()=>{second=requestAnimationFrame(()=>{setStatistics(current=>current?{...current,displayMs:performance.now()-start}:null);displayStarted.current=null;});});
     return()=>{cancelAnimationFrame(first);cancelAnimationFrame(second);};
   },[loading,rows]);
+  const openCounterparty = (row: Counterparty) => { window.open('/settlements/counterparties?counterpartyId='+encodeURIComponent(row.id),'_blank','noopener'); };
   const activeCount=counterpartyFilterCount(filters);
   const apply=(value:CounterpartyFilters)=>{setFilterOpen(false);if(sameCounterpartyFilters(filters,value))return;setFilters(value);setPage(1);setRevision(current=>current+1);};
   const filtered=useMemo(()=>filterCounterparties(rows,query,filters,sort),[rows,query,filters,sort]);
@@ -148,8 +197,37 @@ export default function Counterparties() {
     </div>
     {activeCount>0 && <div className="contracts-filter-row contracts-active-filters"><span>Условий: {activeCount}</span><button onClick={()=>apply(emptyCounterpartyFilters())}>Сбросить фильтр</button></div>}
     {loading?<div className="empty" role="status"><LoaderCircle size={24} className="spin"/><p>Загружаем контрагентов…</p></div>:error?<div className="empty" role="alert"><p>{error}</p><button className="secondary" onClick={()=>setRevision(value=>value+1)}>Повторить</button></div>:!filtered.length?<div className="empty"><Building2 size={28}/><h3>Контрагенты не найдены</h3><p>{query || activeCount?'Измените условия поиска или фильтра.':'В договорах пока нет организаций.'}</p></div>:<>
-      <div className="contract-card-list">{visible.map(row=><CounterpartyCard key={row.id} row={row} onView={setSelected}/>)}</div>
+      <div className="contract-card-list">{visible.map(row=><CounterpartyCard key={row.id} row={row} onView={openCounterparty}/>)}</div>
       <div className="contracts-pagination"><span>Показано {(currentPage-1)*20+1}–{Math.min(currentPage*20,filtered.length)} из {filtered.length.toLocaleString('ru-RU')}</span><div><button aria-label="Предыдущая страница" disabled={currentPage===1} onClick={()=>setPage(currentPage-1)}><ChevronLeft size={17}/></button><span>{currentPage} / {pages}</span><button aria-label="Следующая страница" disabled={currentPage===pages} onClick={()=>setPage(currentPage+1)}><ChevronRight size={17}/></button></div></div>
     </>}
   </div></section>;
+}
+
+export function CounterpartyWindow({ id }: { id: string }) {
+  const [row,setRow]=useState<Counterparty|null>(null);
+  const [error,setError]=useState('');
+  const [statistics,setStatistics]=useState<QueryStatistics|null>(null);
+  const started=useRef<number|null>(null);
+  useEffect(()=>{
+    const controller=new AbortController();
+    started.current=performance.now();
+    let queryMs:number|null=null;
+    request<Counterparty[]>('/bff/counterparties',{signal:controller.signal},response=>{
+      const match=/(?:^|,)\s*db;dur=([\d.]+)/.exec(response.headers.get('Server-Timing') || '');
+      if(match && Number.isFinite(Number(match[1])))queryMs=Number(match[1]);
+    }).then(rows=>{
+      if(controller.signal.aborted)return;
+      const selected=rows.find(row=>row.id===id);
+      if(selected){setStatistics({count:rows.length,queryMs,displayMs:null});setRow(selected);document.title=counterpartyName(selected);}else setError('Контрагент не найден.');
+    }).catch(error=>{if(!controller.signal.aborted)setError(error.message);});
+    return()=>{controller.abort();started.current=null;};
+  },[id]);
+  useEffect(()=>{
+    if(!row || started.current===null)return;
+    const start=started.current;let second=0;
+    const first=requestAnimationFrame(()=>{second=requestAnimationFrame(()=>setStatistics(value=>value?{...value,displayMs:performance.now()-start}:null));});
+    return()=>{cancelAnimationFrame(first);cancelAnimationFrame(second);};
+  },[row]);
+  if(!row)return <div className="empty">{error?<p role="alert">{error}</p>:<><LoaderCircle className="spin" size={24}/><p>Загружаем контрагента…</p></>}</div>;
+  return <CounterpartyDetails row={row} statistics={statistics} onClose={()=>window.close()}/>;
 }

@@ -19,3 +19,6 @@
 .contracts-table td:nth-child(7),
 .contracts-table td:nth-child(11) { min-width: 220px; white-space: normal; overflow-wrap: anywhere; }
 .contracts-register .table-caption { flex-wrap: wrap; gap: 12px; }
+
+.main.main-business-cards { padding-top: 16px; }
+.main-business-cards .cp-inline { border-radius: 0; }
