@@ -7,7 +7,7 @@ const page=await browser.newPage({viewport:{width:1200,height:1000},locale:'ru-R
 const rows=Array.from({length:25},(_,i)=>({id:'c-'+i,shortName:'Организация '+String(i+1).padStart(2,'0'),fullName:'ООО Организация '+(i+1),inn:'770000'+String(i).padStart(4,'0'),kpp:'770101001',okpo:'1000'+i,ogrn:'100000000000'+i,isDeleted:i===24,activeContractCount:i===0?0:i,activeClientContractCount:i===0?0:i-1,activePartnerContractCount:i===0?0:1,entityType:'Юридическое лицо',countryName:'Россия',countryCode:'RU',address:'Москва, улица Примерная, д. '+(i+1),contractCount:i+1,customerContractCount:i%2===0?i+1:0,performerContractCount:i%3===0?i+1:0})).map(row=>({...row,performerContractCount:row.customerContractCount===0?row.contractCount:row.performerContractCount}));
 let calls=0,fail=false,allowed=true;
 try{
- await page.route('https://localhost:8444/**',async route=>{
+ await page.context().route('https://localhost:8444/**',async route=>{
   const url=new URL(route.request().url());
   if(url.pathname==='/auth/session')return route.fulfill({json:{authenticated:true,userId:'fixture',name:'Проверка',username:'fixture',roles:[],csrfToken:'fixture'}});
   if(url.pathname==='/bff/access/me')return route.fulfill({json:{isAdministrator:false,permissions:{counterparties:{view:allowed,edit:false,delete:false}}}});
@@ -44,13 +44,15 @@ try{
  await page.locator('.cp-card').first().screenshot({path:'../../artifacts/counterparty-expanded.png'});
  await page.getByRole('button',{name:'Свернуть контрагента Организация 01',exact:true}).click();
  await page.locator('.cp-card').first().screenshot({path:'../../artifacts/counterparty-collapsed.png'});
+ const opened=page.context().waitForEvent('page');
  await page.getByRole('button',{name:'Организация 01',exact:true}).click();
- const detail=page.getByRole('dialog',{name:'Просмотр контрагента'});
+ const detailPage=await opened;
+ await detailPage.getByRole('tab',{name:'Обзор контрагента',exact:true}).click();
+ const detail=detailPage.getByRole('region',{name:'Просмотр контрагента'});
  await expect(detail).toContainText(rows[0].inn);
  await expect(detail).not.toContainText('Начислено');
- await page.screenshot({path:'../../artifacts/counterparty-view-desktop.png'});
- await page.keyboard.press('Escape');
- await expect(detail).toHaveCount(0);
+ await detailPage.screenshot({path:'../../artifacts/counterparty-view-desktop.png'});
+ await detailPage.close();
  await page.getByRole('button',{name:'Фильтр',exact:true}).click();
  const filter=page.getByRole('dialog',{name:'Фильтр контрагентов'});
  const before=calls;
@@ -74,10 +76,14 @@ try{
  await page.screenshot({path:'../../artifacts/counterparties-desktop.png'});
  await page.setViewportSize({width:390,height:844});
  if(await page.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error('Counterparties mobile overflow');
+ const openedMobile=page.context().waitForEvent('page');
  await page.getByRole('button',{name:'Организация 25',exact:true}).click();
- if(await detail.evaluate(el=>el.scrollWidth>el.clientWidth))throw Error('Counterparty detail overflow');
- await page.screenshot({path:'../../artifacts/counterparty-view-mobile.png'});
- await detail.getByRole('button',{name:'Закрыть',exact:true}).click();
+ const mobileDetail=await openedMobile;
+ await mobileDetail.setViewportSize({width:390,height:844});
+ await mobileDetail.getByRole('heading',{name:'Просмотр контрагента',exact:true}).waitFor();
+ if(await mobileDetail.evaluate(()=>document.documentElement.scrollWidth>innerWidth))throw Error('Counterparty detail overflow');
+ await mobileDetail.screenshot({path:'../../artifacts/counterparty-view-mobile.png'});
+ await mobileDetail.close();
  await page.getByRole('button',{name:'Фильтр',exact:true}).click();
  if(await filter.evaluate(el=>el.scrollWidth>el.clientWidth))throw Error('Counterparty filter overflow');
  await page.screenshot({path:'../../artifacts/counterparties-filter-mobile.png'});

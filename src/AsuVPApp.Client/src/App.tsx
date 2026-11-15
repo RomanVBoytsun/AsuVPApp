@@ -3,7 +3,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3, Check, ChevronDown, ChevronRight, CircleHelp, Clock3, Database, Download, ExternalLink, FileText, Gauge, LayoutDashboard, Layers3, LoaderCircle, LogOut, Menu, Plus, Radio, RefreshCw, Search, Server, Settings2, ShieldCheck, SlidersHorizontal, Users, Wifi, X, type LucideIcon } from 'lucide-react';
 import HeaderTools from './HeaderTools';
 import Contracts from './Contracts';
-import Counterparties from './Counterparties';
+import Counterparties, { CounterpartyWindow } from './Counterparties';
 import AccessSettings, { type MyAccess } from './AccessSettings';
 import { ApiError, initials, login, request, summarize, type Health, type Reading, type Session } from './api';
 
@@ -99,6 +99,7 @@ function Workspace({ session }: { session: Session }) {
   const canRead = session.roles.includes('asu_telemetry_reader');
   const canWrite = session.roles.includes('asu_telemetry_writer');
   const current = pages.find(p => p.path === pathname);
+  const isCounterpartyView = pathname === '/settlements/counterparties' && new URLSearchParams(search).has('counterpartyId');
   const refresh = useCallback(async () => {
     setLoading(true); setError(''); setHealthError('');
     await Promise.all([
@@ -149,10 +150,10 @@ function Workspace({ session }: { session: Session }) {
       <HeaderTools session={session} sections={visiblePages} onLogout={logout} mobile={mobile} onMobile={() => setMobile(!mobile)}/>
     </div></header>
     {open !== null && <button className="menu-scrim" aria-label="Закрыть меню" onClick={() => setOpen(null)} tabIndex={-1}/>}
-    <main className="main">
-      <div className="breadcrumb"><Link to="/">Рабочее пространство</Link><ChevronRight size={13}/><span>{current?.title ?? 'Страница не найдена'}</span><span className="breadcrumb-date">{new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</span></div>
+    <main className={'main' + (isCounterpartyView ? ' main-business-cards' : '')}>
+      {!isCounterpartyView && <div className="breadcrumb"><Link to="/">Рабочее пространство</Link><ChevronRight size={13}/><span>{current?.title ?? 'Страница не найдена'}</span><span className="breadcrumb-date">{new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</span></div>}
 
-      <section className="page-heading"><div><span className="eyebrow">АСУ ВП / ОПЕРАТИВНЫЙ КОНТРОЛЬ</span><h1>{current?.title ?? 'Страница не найдена'}</h1><p>{pathname === '/' ? 'Данные, приборы и состояние системы — в одном пространстве.' : current?.description}</p></div>{!restrictedPage && <div className="page-actions"><button className="secondary" disabled={loading} onClick={() => void refresh()}><RefreshCw size={16} className={loading ? 'spin' : ''}/>Обновить</button><Link className={'primary ' + (!canWrite ? 'subtle-primary' : '')} to="/telemetry/new"><Plus size={17}/>Передать показание</Link></div>}</section>
+      {!isCounterpartyView && <section className="page-heading"><div><span className="eyebrow">АСУ ВП / ОПЕРАТИВНЫЙ КОНТРОЛЬ</span><h1>{current?.title ?? 'Страница не найдена'}</h1><p>{pathname === '/' ? 'Данные, приборы и состояние системы — в одном пространстве.' : current?.description}</p></div>{!restrictedPage && <div className="page-actions"><button className="secondary" disabled={loading} onClick={() => void refresh()}><RefreshCw size={16} className={loading ? 'spin' : ''}/>Обновить</button><Link className={'primary ' + (!canWrite ? 'subtle-primary' : '')} to="/telemetry/new"><Plus size={17}/>Передать показание</Link></div>}</section>}
       {error && <div className="notice error" role="alert"><CircleHelp size={19}/><span>{error}</span><button onClick={() => void refresh()}>Повторить</button></div>}
       {!canRead && ['/', '/telemetry', '/analytics', '/meters'].includes(pathname) && <div className="notice"><ShieldCheck size={18}/><span>Для просмотра измерений необходима роль <strong>asu_telemetry_reader</strong>. Обратитесь к администратору.</span></div>}
       {pathname === '/' && <>
@@ -165,7 +166,7 @@ function Workspace({ session }: { session: Session }) {
       {pathname === '/meters' && <section className="card"><div className="section-heading"><div><h2>Приборы в выборке</h2><p>Это приборы из последних 10 записей, а не полный реестр оборудования.</p></div><Radio size={21}/></div><div className="meter-grid">{[...new Set(readings.map(r => r.meterId))].map(id => { const items = readings.filter(r => r.meterId === id); return <div className="meter-card" key={id}><span className="menu-icon"><Radio size={20}/></span><h3>{id}</h3><p>{items.length} записей в выборке</p><strong>{number(items[0].value)}</strong><small>Последнее полученное показание</small></div>; })}</div>{!readings.length && <Empty title="Приборы ещё не появились" text="Они появятся здесь после получения телеметрии."/>}</section>}
       {pathname === '/system' && <div className="two-column"><SystemCard health={health} error={healthError}/><section className="card information"><span className="menu-icon"><Server size={22}/></span><h2>Подключённый контур</h2><dl><dt>Система авторизации</dt><dd>Keycloak / asuvp</dd><dt>Сервер данных</dt><dd>AsuVPApi</dd><dt>Транспорт</dt><dd>HTTPS · серверная сессия</dd></dl><p>Проверка готовности отражает доступность PostgreSQL и Keycloak со стороны API.</p></section></div>}
       {pathname === '/access' && <section className="card access-page"><span className="avatar large">{initials(session.name)}</span><div><span className="eyebrow">ПРОФИЛЬ ПОЛЬЗОВАТЕЛЯ</span><h2>{session.name}</h2><p>{session.username}</p><a className="secondary password-button" href="/auth/change-password"><ShieldCheck size={16}/>Сменить пароль в Keycloak</a><h3>Назначенные роли</h3><div className="role-list">{session.roles.map(role => <span className="role" key={role}><ShieldCheck size={14}/>{role}</span>)}</div><div className="permission-list"><p><span className={canRead ? 'good' : 'muted'}>{canRead ? <Check size={17}/> : <X size={17}/>}</span>Чтение телеметрии</p><p><span className={canWrite ? 'good' : 'muted'}>{canWrite ? <Check size={17}/> : <X size={17}/>}</span>Передача показаний</p></div><button className="secondary" onClick={logout}><LogOut size={16}/>Завершить сессию</button></div></section>}
-      {pathname === '/settlements/counterparties' && canOpen(pathname) && <Counterparties/>}
+      {pathname === '/settlements/counterparties' && canOpen(pathname) && (new URLSearchParams(search).get('counterpartyId') ? <CounterpartyWindow key={search} id={new URLSearchParams(search).get('counterpartyId')!}/> : <Counterparties/>)}
       {pathname === '/settlements/contracts' && canOpen(pathname) && <section className="card contract-section"><nav className="contract-type-tabs" aria-label="Типы договоров">{contractTypes.map(type => <Link className={type.id === contractType ? 'active' : ''} key={type.id} to={'/settlements/contracts?type=' + type.id}>{type.title}</Link>)}</nav>{selectedContract ? <Contracts type={selectedContract.id} types={contractTypes}/> : <div className="business-placeholder"><ShieldCheck size={32}/><h2>Нет доступа к этому типу договоров</h2><p>Выберите разрешённый тип или обратитесь к администратору.</p></div>}</section>}
       {restrictedPage && !access && <div className="notice"><LoaderCircle size={17} className="spin"/>{accessError || 'Проверяем права доступа…'}</div>}
       {restrictedPage && access && !canOpen(pathname) && <section className="card business-placeholder"><ShieldCheck size={32}/><h2>Доступ закрыт</h2><p>У вашей учётной записи нет права на просмотр этого раздела. Обратитесь к администратору.</p></section>}

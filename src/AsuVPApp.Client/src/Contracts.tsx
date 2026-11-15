@@ -35,7 +35,7 @@ export function filterContracts(rows: Contract[], query: string, status: string,
     });
 }
 
-function ContractCard({ row, onView }: { row: Contract; onView: (row: Contract) => void }) {
+export function ContractCard({ row, onView }: { row: Contract; onView: (row: Contract) => void }) {
   const [expanded, setExpanded] = useState(false);
   const detailsId = 'contract-' + row.id;
   const finance = contractFinance(row.date);
