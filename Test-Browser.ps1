@@ -60,7 +60,7 @@ try {
     if (Test-Path -LiteralPath $idPath) {
         $recordId = [Guid]::Parse([IO.File]::ReadAllText($idPath).Trim())
         $sql = 'DELETE FROM "Telemetries" WHERE "Id" = '''+$recordId.ToString()+''' AND "MeterId" = ''__asuvp_app_qa__'';'
-        $sql | docker exec -i asuvpapi-postgres psql -U postgres -d asuvpapi -v ON_ERROR_STOP=1
+        $sql | docker exec -i postgres-asuvp psql -U postgres -d asuvpapi -v ON_ERROR_STOP=1
         if ($LASTEXITCODE -ne 0) { throw 'QA telemetry cleanup failed' }
         Remove-Item -LiteralPath $idPath
     }

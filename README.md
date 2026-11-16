@@ -4,7 +4,7 @@
 
 ## Запуск
 
-Требуются .NET SDK 10, Node.js 22.12+ и запущенные Keycloak и AsuVPApi. Проект размещён в `C:\!BRV\C#\AsuVPApp`. Команды npm автоматически создают временный SUBST-псевдоним пути без `#` для Vite и удаляют его после завершения. Исходники остаются в указанной папке.
+Требуются .NET SDK 10, Node.js 22.12+ и запущенные Keycloak и AsuVPApi. Проект размещён в `C:\!BRV\C#\AsuVP_React\AsuVPApp`. Команды npm автоматически создают временный SUBST-псевдоним пути без `#` для Vite и удаляют его после завершения. Исходники остаются в указанной папке.
 
 ```powershell
 .\Start.ps1
@@ -140,7 +140,7 @@ React собирается в `src/AsuVPApp.Server/wwwroot`. ASP.NET Core обс
 ## Реестр договоров SLP через AsuVPApi
 
 Маршрут: браузер → ASUVPApp BFF → AsuVPApi → SQL Server SLP.
-`GET /bff/contracts?type=client|partner` проксирует `GET /api/v1/contracts?type=client|partner`.
+`GET /bff/agreements?type=client|partner` проксирует `GET /api/v1/agreements?type=client|partner`.
 ASUVPApp использует `Api:BaseAddress` и передаёт серверный токен пользователя Keycloak как Bearer;
 токен и строка подключения SQL не передаются браузеру. SQL-драйвер и прямой доступ SLP удалены из ASUVPApp.
 AsuVPApi проверяет JWT (подпись, issuer, audience, срок), subject пользователя и право просмотра

@@ -1,6 +1,6 @@
 import { useEffect, useMemo, useRef, useState } from 'react';
 import { CalendarDays, Pencil, Trash2, Printer, ExternalLink, ChevronDown, ChevronLeft, ChevronRight, Copy, FileText, LoaderCircle, RefreshCw, Search, SlidersHorizontal, Eraser, Plus } from 'lucide-react';
-import { request } from './api';
+import { requestAgreements } from './agreements-api';
 import { useNavigate } from 'react-router-dom';
 import ContractFilter from './ContractFilter';
 import ContractDetails from './ContractDetails';
@@ -92,7 +92,7 @@ export default function Contracts({ type, types }: { type: string; types: {id: s
     displayStarted.current = performance.now();
     setLoading(true); setError(''); setRows([]); setStatistics(null);
     let queryMs: number | null = null;
-    request<Contract[]>('/bff/contracts?type=' + encodeURIComponent(type), { signal: controller.signal }, response => {
+    requestAgreements('/bff/agreements?type=' + encodeURIComponent(type), { signal: controller.signal }, response => {
       const timing = /(?:^|,)\s*db;dur=([\d.]+)/.exec(response.headers.get('Server-Timing') || '');
       if (timing && Number.isFinite(Number(timing[1]))) queryMs = Number(timing[1]);
     })
