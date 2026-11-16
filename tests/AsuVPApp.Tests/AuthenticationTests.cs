@@ -22,8 +22,9 @@ public class AuthenticationTests
     [InlineData("GET", "/bff/telemetry")]
     [InlineData("POST", "/bff/telemetry")]
     [InlineData("GET", "/bff/health")]
-    [InlineData("GET", "/bff/contracts?type=client")]
+    [InlineData("GET", "/bff/agreements?type=client")]
     [InlineData("GET", "/bff/counterparties")]
+    [InlineData("GET", "/bff/precalculations")]
     [InlineData("GET", "/bff/access/me")]
     [InlineData("GET", "/bff/admin/access/")]
     [InlineData("POST", "/bff/admin/access/u1")]
@@ -92,9 +93,10 @@ public class AuthenticationTests
     }
 
     [Theory]
-    [InlineData("/bff/contracts?type=client", "/api/v1/contracts?type=client")]
+    [InlineData("/bff/agreements?type=client", "/api/v1/agreements?type=client")]
     [InlineData("/bff/counterparties", "/api/v1/counterparties")]
-    [InlineData("/bff/contracts?type=partner", "/api/v1/contracts?type=partner")]
+    [InlineData("/bff/precalculations?page=2&pageSize=20&search=A%26B&sort=amountAsc&from=2026-11-01&to=2026-11-16&stationFrom=A%26B&stationTo=C%2BD&agreement=D%26E&agreementStatus=with", "/api/v1/precalculations?page=2&pageSize=20&search=A%26B&sort=amountAsc&from=2026-11-01&to=2026-11-16&stationFrom=A%26B&stationTo=C%2BD&agreement=D%26E&agreementStatus=with")]
+    [InlineData("/bff/agreements?type=partner", "/api/v1/agreements?type=partner")]
     [InlineData("/bff/access/me", "/api/v1/access/me")]
     [InlineData("/bff/admin/access/", "/api/v1/admin/access/")]
     public async Task BusinessEndpointsForwardServerToken(string path, string upstream)
@@ -115,7 +117,7 @@ public class AuthenticationTests
     {
         using var factory = Factory(status); using var client = Client(factory);
         client.DefaultRequestHeaders.Add("X-Test-User", "1");
-        using var response = await client.GetAsync("/bff/contracts?type=client");
+        using var response = await client.GetAsync("/bff/agreements?type=client");
         Assert.Equal(status, response.StatusCode);
     }
 

@@ -1,6 +1,7 @@
 import { useEffect, useId, useMemo, useRef, useState, type ReactNode } from 'react';
 import { Building2, ChevronDown, ChevronLeft, ChevronRight, Eraser, ExternalLink, LoaderCircle, Pencil, Plus, Printer, FileText, RefreshCw, Search, SlidersHorizontal, Trash2, X } from 'lucide-react';
 import { request } from './api';
+import { requestAgreements } from './agreements-api';
 import { ContractCard, filterContracts, type Contract } from './Contracts';
 import ContractDetails from './ContractDetails';
 import CounterpartySettlements from './CounterpartySettlements';
@@ -72,7 +73,7 @@ function CounterpartyContracts({ companyId }: { companyId: string }) {
   useEffect(()=>{
     const controller = new AbortController();
     setLoading(true); setError(''); setRows([]);
-    Promise.all(['client','partner'].map(type=>request<Contract[]>('/bff/contracts?type='+type+'&companyId='+encodeURIComponent(companyId), {signal:controller.signal})))
+    Promise.all(['client','partner'].map(type=>requestAgreements('/bff/agreements?type='+type+'&companyId='+encodeURIComponent(companyId), {signal:controller.signal})))
       .then(groups=>{if(!controller.signal.aborted)setRows([...new Map(groups.flat().map(row=>[row.id,row])).values()]);})
       .catch(error=>{if(!controller.signal.aborted)setError(error.message);})
       .finally(()=>{if(!controller.signal.aborted)setLoading(false);});

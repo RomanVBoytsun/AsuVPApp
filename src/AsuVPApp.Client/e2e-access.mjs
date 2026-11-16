@@ -13,7 +13,7 @@ try{
  await page.route('**/auth/session',r=>r.fulfill({json:{authenticated:true,userId:'owner',name:'Роман Бойцун',username:'romanvboytsun',roles:[],csrfToken:'test-csrf'}}));
  await page.route('**/bff/portal/snapshot',r=>r.fulfill({json:{notices:[],unreadChat:0,unreadNotifications:0,feedbackEmail:''}}));
  await page.route('**/bff/health',r=>r.fulfill({json:{status:'Healthy',checks:{Postgres_DB:'Healthy',Keycloak_Availability:'Healthy'}}}));
- await page.route('**/bff/contracts?*',r=>r.fulfill({json:[]}));
+ await page.route('**/bff/agreements?*',r=>r.fulfill({json:[]}));
  await page.route('**/bff/access/me',r=>r.fulfill({json:{isAdministrator:administrator,permissions:administrator?Object.fromEntries(keys.map(k=>[k,{view:true,edit:false,delete:false}])):users[0].permissions}}));
  await page.route('**/bff/admin/access/**',async r=>{
   if(!administrator)return r.fulfill({status:403,json:{}});

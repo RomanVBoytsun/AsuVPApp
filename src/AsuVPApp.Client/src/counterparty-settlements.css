@@ -45,6 +45,16 @@
 .cs-dashboard .orange strong { color:#ff7900; }
 .cs-dashboard .blue strong { color:#159bd3; }
 .cs-dashboard .purple strong { color:#8b5fc7; }
+.cs-opening-breakdown { margin:0 0 16px; padding:12px 14px; border:1px solid #dce7ec; border-radius:9px; }
+.cs-opening-breakdown summary { cursor:pointer; color:#159bd3; font-weight:600; }
+.cs-breakdown-scroll { overflow-x:auto; margin-top:12px; }
+.cs-opening-breakdown table { width:100%; border-collapse:collapse; font-size:12px; }
+.cs-opening-breakdown th,.cs-opening-breakdown td { padding:10px; border-bottom:1px solid #e6edf0; text-align:left; }
+.cs-opening-breakdown th { background:#edf9ff; color:#506371; }
+.cs-opening-breakdown td:nth-child(n+2),.cs-opening-breakdown th:nth-child(n+2),.cs-opening-breakdown tfoot td { text-align:right; white-space:nowrap; font-variant-numeric:tabular-nums; }
+.cs-opening-breakdown td.positive { color:#438458; }
+.cs-opening-breakdown td.negative { color:#ef6169; }
+.cs-opening-breakdown tfoot { font-weight:600; }
 .cs-sales { border-top:1px solid #e6edf0; padding-top:20px; }
 .cs-plans { display:grid; grid-template-columns:1fr 1fr; gap:14px; }
 .cs-plan { border:1px solid #e0ebef; border-radius:10px; padding:16px; background:#f9fbfc; }

@@ -3,6 +3,7 @@ import { Link, NavLink, useLocation } from 'react-router-dom';
 import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3, Check, ChevronDown, ChevronRight, CircleHelp, Clock3, Database, Download, ExternalLink, FileText, Gauge, LayoutDashboard, Layers3, LoaderCircle, LogOut, Menu, Plus, Radio, RefreshCw, Search, Server, Settings2, ShieldCheck, SlidersHorizontal, Users, Wifi, X, type LucideIcon } from 'lucide-react';
 import HeaderTools from './HeaderTools';
 import Contracts from './Contracts';
+import TariffCalculator from './TariffCalculator';
 import Counterparties, { CounterpartyWindow } from './Counterparties';
 import AccessSettings, { type MyAccess } from './AccessSettings';
 import { ApiError, initials, login, request, summarize, type Health, type Reading, type Session } from './api';
@@ -30,6 +31,9 @@ const navigationMenus = [
     { title: 'Контрагенты', links: [
       { path: '/settlements/counterparties', title: 'Контрагенты', description: 'Справочник организаций и индивидуальных предпринимателей', icon: Users },
       { path: '/settlements/contracts', title: 'Договоры', description: 'Реестр договоров с контрагентами', icon: FileText },
+    ] },
+    { title: 'Заказы', links: [
+      { path: '/settlements/tariff-calculator', title: 'Тарифный калькулятор', description: 'Расчёты стоимости перевозок', icon: Gauge },
     ] },
   ] },
   { title: 'Система', groups: systemGroups },
@@ -83,6 +87,7 @@ function Workspace({ session }: { session: Session }) {
   }, []);
   useEffect(() => { void loadAccess(); const timer = setInterval(() => { if (!document.hidden) void loadAccess(); }, 15000); return () => clearInterval(timer); }, [loadAccess]);
   const canOpen = (path: string) => path === '/administration/access' ? access?.isAdministrator === true
+    : path === '/settlements/tariff-calculator' ? access?.permissions.precalculations?.view === true
     : path === '/settlements/counterparties' ? access?.permissions.counterparties?.view === true
     : path === '/settlements/contracts' ? (access?.permissions['contracts.client']?.view || access?.permissions['contracts.partner']?.view) === true : true;
   const visibleMenus = navigationMenus.map(menu => ({ ...menu, groups: menu.groups.map(group => ({ ...group, links: group.links.filter(link => canOpen(link.path)) })).filter(group => group.links.length) })).filter(menu => menu.groups.length);
@@ -167,6 +172,7 @@ function Workspace({ session }: { session: Session }) {
       {pathname === '/system' && <div className="two-column"><SystemCard health={health} error={healthError}/><section className="card information"><span className="menu-icon"><Server size={22}/></span><h2>Подключённый контур</h2><dl><dt>Система авторизации</dt><dd>Keycloak / asuvp</dd><dt>Сервер данных</dt><dd>AsuVPApi</dd><dt>Транспорт</dt><dd>HTTPS · серверная сессия</dd></dl><p>Проверка готовности отражает доступность PostgreSQL и Keycloak со стороны API.</p></section></div>}
       {pathname === '/access' && <section className="card access-page"><span className="avatar large">{initials(session.name)}</span><div><span className="eyebrow">ПРОФИЛЬ ПОЛЬЗОВАТЕЛЯ</span><h2>{session.name}</h2><p>{session.username}</p><a className="secondary password-button" href="/auth/change-password"><ShieldCheck size={16}/>Сменить пароль в Keycloak</a><h3>Назначенные роли</h3><div className="role-list">{session.roles.map(role => <span className="role" key={role}><ShieldCheck size={14}/>{role}</span>)}</div><div className="permission-list"><p><span className={canRead ? 'good' : 'muted'}>{canRead ? <Check size={17}/> : <X size={17}/>}</span>Чтение телеметрии</p><p><span className={canWrite ? 'good' : 'muted'}>{canWrite ? <Check size={17}/> : <X size={17}/>}</span>Передача показаний</p></div><button className="secondary" onClick={logout}><LogOut size={16}/>Завершить сессию</button></div></section>}
       {pathname === '/settlements/counterparties' && canOpen(pathname) && (new URLSearchParams(search).get('counterpartyId') ? <CounterpartyWindow key={search} id={new URLSearchParams(search).get('counterpartyId')!}/> : <Counterparties/>)}
+      {pathname === '/settlements/tariff-calculator' && canOpen(pathname) && <TariffCalculator/>}
       {pathname === '/settlements/contracts' && canOpen(pathname) && <section className="card contract-section"><nav className="contract-type-tabs" aria-label="Типы договоров">{contractTypes.map(type => <Link className={type.id === contractType ? 'active' : ''} key={type.id} to={'/settlements/contracts?type=' + type.id}>{type.title}</Link>)}</nav>{selectedContract ? <Contracts type={selectedContract.id} types={contractTypes}/> : <div className="business-placeholder"><ShieldCheck size={32}/><h2>Нет доступа к этому типу договоров</h2><p>Выберите разрешённый тип или обратитесь к администратору.</p></div>}</section>}
       {restrictedPage && !access && <div className="notice"><LoaderCircle size={17} className="spin"/>{accessError || 'Проверяем права доступа…'}</div>}
       {restrictedPage && access && !canOpen(pathname) && <section className="card business-placeholder"><ShieldCheck size={32}/><h2>Доступ закрыт</h2><p>У вашей учётной записи нет права на просмотр этого раздела. Обратитесь к администратору.</p></section>}

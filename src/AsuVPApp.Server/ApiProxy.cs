@@ -6,7 +6,7 @@ namespace AsuVPApp.Server;
 // The browser never receives the access token or a SQL connection string.
 public static class ApiProxy
 {
-    public static async Task<IResult> SendAsync(HttpContext context, IHttpClientFactory clients, HttpMethod method, string path)
+    public static async Task<IResult> SendAsync(HttpContext context, IHttpClientFactory clients, HttpMethod method, string path, TimeSpan? timeout = null)
     {
         var token = await context.GetTokenAsync("access_token");
         if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
@@ -19,7 +19,9 @@ public static class ApiProxy
         }
         try
         {
-            using var response = await clients.CreateClient("api").SendAsync(request, context.RequestAborted);
+            using var client = clients.CreateClient("api");
+            if (timeout.HasValue) client.Timeout = timeout.Value;
+            using var response = await client.SendAsync(request, context.RequestAborted);
             var content = await response.Content.ReadAsStringAsync(context.RequestAborted);
             if (response.Headers.TryGetValues("Server-Timing", out var timings))
                 context.Response.Headers["Server-Timing"] = string.Join(", ", timings);

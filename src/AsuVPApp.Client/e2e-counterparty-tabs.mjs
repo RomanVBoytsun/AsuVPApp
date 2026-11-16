@@ -5,7 +5,10 @@ const root=path.resolve('../AsuVPApp.Server/wwwroot');
 const browser=await chromium.launch({executablePath:'C:/Program Files/Google/Chrome/Application/chrome.exe',headless:true});
 const page=await browser.newPage({viewport:{width:1200,height:1000},locale:'ru-RU'});
 const rows=Array.from({length:25},(_,i)=>({id:'c-'+i,shortName:'Организация '+String(i+1).padStart(2,'0'),fullName:'ООО Организация '+(i+1),inn:'770000'+String(i).padStart(4,'0'),kpp:'770101001',okpo:'1000'+i,ogrn:'100000000000'+i,isDeleted:i===24,activeContractCount:i===0?0:i,activeClientContractCount:i===0?0:i-1,activePartnerContractCount:i===0?0:1,entityType:'Юридическое лицо',countryName:'Россия',countryCode:'RU',address:'Москва, улица Примерная, д. '+(i+1),contractCount:i+1,customerContractCount:i%2===0?i+1:0,performerContractCount:i%3===0?i+1:0})).map(row=>({...row,performerContractCount:row.customerContractCount===0?row.contractCount:row.performerContractCount}));
-let calls=0,fail=false,allowed=true;
+let calls=0,fail=false,allowed=true,unlinked=false,multipleActive=false,zeroOpening=false;
+const balanceCalls=[];
+const balanceScopes=[];
+const balanceTypeScopes=[];
 try{
  await page.route('https://localhost:8444/**',async route=>{
   const url=new URL(route.request().url());
@@ -14,10 +17,20 @@ try{
   if(url.pathname==='/bff/health')return route.fulfill({json:{status:'Healthy',checks:{}}});
   if(url.pathname==='/bff/portal/snapshot')return route.fulfill({json:{notices:[],unreadChat:0,unreadNotifications:0,feedbackEmail:''}});
   if(url.pathname==='/bff/counterparties'){calls++;return fail?route.fulfill({status:503}):route.fulfill({headers:{'Server-Timing':'db;dur=20.00'},json:rows});}
-  if(url.pathname==='/bff/contracts') {
+  if(url.pathname==='/bff/agreements') {
     expect(url.searchParams.get('companyId')).toBe('c-0');
     const type=url.searchParams.get('type');
-    return route.fulfill({json:[{id:type,number:type==='client'?'TEO-1':'CARRIER-2',date:'2026-11-03',name:type==='client'?'Перевозки тест':'Экспедитор тест',type,isActive:type==='client',customer:'Организация 01',performer:'Исполнитель',template:'Шаблон',dateBeg:'2025-01-01',dateEnd:null,dateStop:null}]});
+    return route.fulfill({json:[{id:type,agreementNumber:type==='client'?'TEO-1':'CARRIER-2',agreementDate:'2026-11-03',agreementName:type==='client'?'Перевозки тест':'Экспедитор тест',type,isActive:type==='client'||multipleActive,customerName:'Организация 01',performerName:'Исполнитель',template:'Шаблон',dateBeg:'2025-01-01',dateEnd:null,dateStop:null}]});
+  }
+  if(url.pathname==='/bff/settlements/opening-balance') {
+    expect(url.searchParams.get('companyId')).toBe('c-0');
+    if(!multipleActive)expect(url.searchParams.get('contractId')).toBe('client');
+    balanceScopes.push(url.searchParams.get('contractId'));
+    balanceTypeScopes.push(url.searchParams.get('type'));
+    balanceCalls.push(url.searchParams.get('before'));
+    const amount=multipleActive?(url.searchParams.get('contractId')==='partner'?(zeroOpening?-654568:123.4567):url.searchParams.get('type')==='partner'?-3333333:-2222222):url.searchParams.get('before')==='2026-11-02'?-1000000:-1111111;
+    expect(url.searchParams.get('through')).toMatch(/^\d{4}-\d{2}-\d{2}$/);
+    return route.fulfill({json:{before:url.searchParams.get('before'),contractCount:1,linkedContractCount:unlinked?0:1,rublesWithNds:amount,invoicedWork:20000,invoicedWorkRouteCount:1,unbilledOperationCount:4,unbilledWork:url.searchParams.get('through')==='2026-11-29'?100000:65432,operations:[{operTypeId:1,code:'Payment',name:'Платёж',operationCount:2,summaWithNds:2000000},{operTypeId:2,code:'ActCompletionWork',name:'Акт выполненных работ',operationCount:3,summaWithNds:amount-2000000}],movement:{paid:2080000,accrued:1100000,fines:280000,net:700000,operations:[{code:'Payment',name:'Платёж',operationCount:2,sourceAmount:2080000,signedAmount:2080000},{code:'ActCompletionWork',name:'Акт',operationCount:3,sourceAmount:1100000,signedAmount:-1100000},{code:'FineToClient',name:'Штраф',operationCount:1,sourceAmount:280000,signedAmount:-280000}]}}});
   }
   if(url.pathname.startsWith('/bff/'))return route.fulfill({json:[]});
   const file=url.pathname.startsWith('/assets/')?path.join(root,url.pathname):path.join(root,'index.html');
@@ -46,13 +59,48 @@ try{
  await page.getByLabel('Отчётный период по',{exact:true}).fill('30.11.2026');
  await page.getByLabel('Выбрать дату: Отчётный период с',{exact:true}).fill('2026-11-02');
  await expect(page.getByLabel('Отчётный период с',{exact:true})).toHaveValue('02.11.2026');
+ await expect(page.locator('.cs-period-metrics').first()).toContainText('-1 000 000,00 ₽');
  await page.getByLabel('Отчётный период с',{exact:true}).fill('01.11.2026');
  const calculated=page.locator('.cs-period-metrics').nth(1);
  await expect(calculated.locator('.cs-metric')).toHaveCount(4);
- await expect(calculated.locator('.cs-metric').nth(0)).toContainText('-476 543 ₽');
- await expect(calculated.locator('.cs-metric').nth(1)).toContainText('+2 523 457 ₽');
- await expect(calculated.locator('.cs-metric').nth(2)).toContainText('3 000 000 ₽');
- await expect(calculated.locator('.cs-metric').nth(3)).toContainText('2 523 457 ₽');
+ await expect(calculated.locator('.cs-metric').nth(0)).toContainText('-456 543,00 ₽');
+ await expect(page.locator('.cs-period-metrics').first().locator('.cs-metric').nth(1)).toContainText('1 380 000,00 ₽');
+ await expect(calculated.locator('.cs-metric').nth(1)).toContainText('+2 543 457,00 ₽');
+ await expect(calculated.locator('.cs-metric').nth(2)).toContainText('3 000 000,00 ₽');
+ await expect(calculated.locator('.cs-metric').nth(3)).toContainText('2 543 457,00 ₽');
+ await page.getByText('Операции, участвующие в начальном сальдо',{exact:true}).click();
+ const breakdown=page.locator('.cs-opening-breakdown').first();
+ await expect(breakdown.locator('tbody tr')).toHaveCount(2);
+ await expect(breakdown).toContainText('Платёж');
+ await expect(breakdown).toContainText('Акт выполненных работ');
+ await expect(breakdown.locator('tfoot')).toContainText('-1 111 111,00 ₽');
+ await page.getByText('Движение периода: платежи, акты, штрафы, наработка',{exact:true}).click();
+ const movement=page.locator('.cs-opening-breakdown').nth(1);
+ await expect(movement.locator('tbody tr')).toHaveCount(5);
+ await expect(movement.locator('tbody')).toContainText('+2 080 000,00 ₽');
+ await expect(movement.locator('tbody')).toContainText('-1 100 000,00 ₽');
+ await expect(movement.locator('tbody')).toContainText('-280 000,00 ₽');
+ await expect(movement.locator('tbody tr').nth(3)).toContainText('Наработка');
+ await expect(movement.locator('tbody tr').nth(3)).toContainText('-65 432,00 ₽');
+ await expect(movement.locator('tbody tr').last()).toContainText('Наработка в актах');
+ await expect(movement.locator('tbody tr').last()).toContainText('+20 000,00 ₽');
+ await expect(movement.locator('tfoot')).toContainText('+654 568,00 ₽');
+ expect(balanceCalls).toContain('2026-11-01');
+ expect(balanceCalls).toContain('2026-11-02');
+ const previousRequests=balanceCalls.length;
+ await page.getByLabel('Отчётный период по',{exact:true}).fill('29.11.2026');
+ await expect.poll(()=>balanceCalls.length).toBeGreaterThan(previousRequests);
+ await expect(page.locator('.cs-period-metrics').first().locator('.cs-metric').nth(3)).toContainText('80 000,00 ₽');
+ await expect(calculated.locator('.cs-metric').first()).toContainText('-491 111,00 ₽');
+ await page.getByLabel('Отчётный период по',{exact:true}).fill('30.11.2026');
+ await expect(page.locator('.cs-period-metrics').first().locator('.cs-metric').nth(3)).toContainText('45 432,00 ₽');
+ unlinked=true;
+ await page.getByLabel('Отчётный период с',{exact:true}).fill('03.11.2026');
+ await expect(page.getByRole('alert')).toContainText('Часть договоров не связана');
+ await expect(calculated.locator('.cs-metric').first()).toContainText('—');
+ unlinked=false;
+ await page.getByLabel('Отчётный период с',{exact:true}).fill('01.11.2026');
+ await expect(calculated.locator('.cs-metric').first()).toContainText('-456 543,00 ₽');
  await page.screenshot({path:'../../artifacts/counterparty-settlements-preview.png',fullPage:true});
  await tabs.getByRole('tab',{name:'Обзор контрагента',exact:true}).click();
  await expect(page.getByRole('tabpanel')).toContainText('Реквизиты организации');
@@ -76,5 +124,26 @@ try{
  await expect(page.getByRole('tabpanel')).toContainText('Реквизиты организации');
  const summary=await page.locator('.cv-summary').boundingBox(),navigation=await tabs.boundingBox();
  expect(navigation.y).toBeGreaterThan(summary.y+summary.height);
+ multipleActive=true;
+ await page.reload();
+ await expect(contractLookup).toBeEnabled();
+ await expect(contractLookup).toHaveValue('__all_client');
+ await expect(page.locator('.cs-period-metrics').first()).toContainText('-2 222 222,00 ₽');
+ await expect(contractLookup.locator('option')).toHaveCount(4);
+ await contractLookup.selectOption('__all_partner');
+ await expect(page.locator('.cs-period-metrics').first()).toContainText('-3 333 333,00 ₽');
+ await expect(page.locator('.cs-contract-caption')).toContainText('Все договоры с экспедиторами');
+ await contractLookup.selectOption('partner');
+ await expect(page.locator('.cs-period-metrics').first()).toContainText('+123,46 ₽');
+ await expect(calculated.locator('.cs-metric').last()).toContainText('+3 000 000,00 ₽');
+ await expect(page.getByRole('progressbar',{name:'Использовано лимита по оперативному сальдо'})).toHaveAttribute('value','0');
+ zeroOpening=true;
+ await page.getByLabel('Отчётный период с',{exact:true}).fill('02.11.2026');
+ await expect(calculated.locator('.cs-metric').first()).toContainText('+0,00 ₽');
+ await expect(calculated.locator('.cs-metric').last()).toContainText('+3 000 000,00 ₽');
+ expect(balanceScopes).toContain(null);
+ expect(balanceScopes).toContain('partner');
+ expect(balanceTypeScopes).toContain('client');
+ expect(balanceTypeScopes).toContain('partner');
  console.log('Counterparty tabs OK: position, all tabs, overview retained.');
 }finally{await browser.close();}

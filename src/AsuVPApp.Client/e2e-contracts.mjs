@@ -12,6 +12,8 @@ const rows = Array.from({ length: 23 }, (_, i) => ({
   template: 'Договор транспортно-экспедиционного обслуживания', type: 'client',
   dateBeg: '2026-01-' + String(i % 3 + 1).padStart(2, '0') + 'T00:00:00', dateEnd: i === 22 ? null : '2026-12-31T00:00:00', dateStop: null,
 }));
+const agreementResponse = ({ number, date, name, customer, performer, ...rest }) => ({ ...rest,
+  agreementNumber: number, agreementDate: date, agreementName: name, customerName: customer, performerName: performer });
 page.on('pageerror', error => console.log('PAGE ERROR:',error.message));
 let fail = false;
 let contractRequests = 0;
@@ -22,7 +24,7 @@ try {
     if (url.pathname === '/bff/access/me') return route.fulfill({ json: { isAdministrator: false, permissions: { 'contracts.client': { view: true }, 'contracts.partner': { view: true } } } });
     if (url.pathname === '/bff/health') return route.fulfill({ json: { status: 'Healthy', checks: {} } });
     if (url.pathname === '/bff/portal/snapshot') return route.fulfill({ json: { notices: [], unreadChat: 0, unreadNotifications: 0, feedbackEmail: '' } });
-    if (url.pathname === '/bff/contracts') { contractRequests++; return fail ? route.fulfill({ status: 503 }) : route.fulfill({ headers: { 'Server-Timing': 'db;dur=12.50' }, json: url.searchParams.get('type') === 'partner' ? [{ ...rows[0], type: 'partner' }] : rows }); }
+    if (url.pathname === '/bff/agreements') { contractRequests++; return fail ? route.fulfill({ status: 503 }) : route.fulfill({ headers: { 'Server-Timing': 'db;dur=12.50' }, json: (url.searchParams.get('type') === 'partner' ? [{ ...rows[0], type: 'partner' }] : rows).map(agreementResponse) }); }
     if (url.pathname.startsWith('/bff/')) return route.fulfill({ json: [] });
     const file = url.pathname.startsWith('/assets/') ? path.join(root, url.pathname) : path.join(root, 'index.html');
     return route.fulfill({ body: await readFile(file), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html' });
