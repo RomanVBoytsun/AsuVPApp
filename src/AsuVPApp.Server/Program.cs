@@ -1,4 +1,5 @@
 using System.Globalization;
+using Npgsql;
 using System.Threading.RateLimiting;
 using Microsoft.AspNetCore.RateLimiting;
 using System.Net.Http.Headers;
@@ -18,8 +19,9 @@ builder.Services.AddMemoryCache();
 
 builder.Services.AddSingleton<SessionStore>();
 
-builder.Services.AddSingleton(sp => new PortalStore(
-    builder.Configuration["Portal:DataDirectory"] ?? Path.Combine(builder.Environment.ContentRootPath, "App_Data")));
+builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(
+    builder.Configuration.GetConnectionString("Chat") ?? throw new InvalidOperationException("ConnectionStrings:Chat is required.")));
+builder.Services.AddSingleton<PortalStore>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
@@ -162,6 +164,9 @@ app.MapGet("/auth/login", (string? returnUrl) =>
     return Results.Challenge(new AuthenticationProperties { RedirectUri = target },
         [OpenIdConnectDefaults.AuthenticationScheme]);
 });
+var applicationVersion = typeof(Program).Assembly
+    .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
+    .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion;
 app.MapGet("/auth/session", (HttpContext context, IAntiforgery antiforgery) =>
 {
     if (context.User.Identity?.IsAuthenticated != true)
@@ -174,7 +179,8 @@ app.MapGet("/auth/session", (HttpContext context, IAntiforgery antiforgery) =>
         name = context.User.FindFirst("name")?.Value ?? context.User.Identity.Name ?? "Пользователь",
         username = context.User.FindFirst("preferred_username")?.Value,
         roles = context.User.FindAll("role").Select(x => x.Value).Distinct(),
-        csrfToken = tokens.RequestToken
+        csrfToken = tokens.RequestToken,
+        applicationVersion
     });
 });
 app.MapGet("/auth/change-password", () =>
@@ -207,6 +213,21 @@ app.MapPost("/bff/telemetry", async (HttpContext context, IHttpClientFactory cli
 app.MapGet("/bff/health", (HttpContext context, IHttpClientFactory clients) =>
     Proxy(context, clients, HttpMethod.Get, "/health/ready")).RequireAuthorization();
 app.MapGet("/health/live", () => Results.Ok(new { status = "alive" }));
+app.MapGet("/bff/api-version", (HttpContext context, IHttpClientFactory clients) =>
+    ApiProxy.SendAsync(context, clients, HttpMethod.Get, "/health/live", TimeSpan.FromSeconds(5)))
+    .RequireAuthorization();
+app.MapGet("/health/ready", async (IServiceProvider services, CancellationToken ct) =>
+{
+    try
+    {
+        await services.GetRequiredService<PortalStore>().CheckAsync(ct);
+        return Results.Json(new { status = "Healthy", checks = new Dictionary<string, string> { ["Chat_DB"] = "Healthy" } });
+    }
+    catch (Exception ex) when (ex is NpgsqlException or InvalidOperationException or ArgumentException)
+    {
+        return Results.Json(new { status = "Unhealthy", checks = new Dictionary<string, string> { ["Chat_DB"] = "Unhealthy" } }, statusCode: 503);
+    }
+});
 app.MapFallbackToFile("index.html");
 app.Run();
 
@@ -226,7 +247,7 @@ static async Task<IResult> Proxy(HttpContext context, IHttpClientFactory clients
         using var response = await clients.CreateClient("api").SendAsync(request, context.RequestAborted);
         var content = await response.Content.ReadAsByteArrayAsync(context.RequestAborted);
         if (method == HttpMethod.Post && response.IsSuccessStatusCode && context.User.FindFirstValue("sub") is { } userId)
-            context.RequestServices.GetRequiredService<PortalStore>().Notify(userId, "Показание принято", "Сервер подтвердил сохранение показания телеметрии.", "/telemetry");
+            await context.RequestServices.GetRequiredService<PortalStore>().NotifyAsync(userId, "Показание принято", "Сервер подтвердил сохранение показания телеметрии.", "/telemetry", context.RequestAborted);
         return Results.Content(System.Text.Encoding.UTF8.GetString(content), response.Content.Headers.ContentType?.ToString() ?? "application/json",
             statusCode: (int)response.StatusCode);
     }

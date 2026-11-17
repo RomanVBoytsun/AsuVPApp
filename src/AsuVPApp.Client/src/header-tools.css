@@ -6,3 +6,28 @@
 @media(prefers-reduced-motion:reduce){.tools-dialog *{scroll-behavior:auto!important}}
 .header .nav-trigger{white-space:nowrap}.help-panel>p,.help-panel li,.notification-item p,.feedback-panel>p,.feedback-panel label,.chat-message p{color:#7a6985}.feedback-panel input,.feedback-panel textarea{color:#74607f}
 @media(max-width:900px){.header .navigation{display:none}.header .navigation.mobile-open{display:block;position:absolute;top:131px;left:0;right:0;height:auto;background:white;padding:12px 20px;border-bottom:1px solid #e7e8ea;box-shadow:0 12px 22px #15301a15}.header .navigation nav{display:flex;flex-direction:column;height:auto}.header .nav-trigger{height:45px;width:100%;justify-content:space-between;padding:0 8px}.header .nav-trigger.is-current:after{display:none}.header .mega-panel{position:static;transform:none;width:100%;padding:8px 0 14px;display:block;box-shadow:none;border:0}.header .mega-heading{display:none}.portal-toolbar .mobile-toggle{display:grid}}
+.tools-dialog-body {
+  min-height: 0;
+  overflow: auto;
+  overscroll-behavior: contain;
+}
+
+@media (max-height: 450px) {
+  .tools-overlay, .search-overlay {
+    align-items: center;
+    padding: 12px;
+  }
+
+  .tools-dialog, .search-overlay .tools-dialog {
+    max-height: calc(100dvh - 24px);
+  }
+
+  .tools-dialog > header {
+    padding-block: 8px;
+  }
+
+  .profile-dropdown {
+    max-height: calc(100dvh - 92px);
+    overflow-y: auto;
+  }
+}

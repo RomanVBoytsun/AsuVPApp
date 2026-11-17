@@ -28,6 +28,8 @@
 .contract-view-dialog .cv-party { padding: 16px; border: 1px solid #e3ebef; border-radius: 9px; min-width: 0; }
 .contract-view-dialog .cv-party h4 { color: #168fcb; font-size: 11px; margin: 0 0 9px; font-weight: 500; }
 .contract-view-dialog .cv-party p { margin: 0 0 14px; line-height: 1.5; font-size: 12px; overflow-wrap: anywhere; }
+.contract-view-dialog .cv-counterparty-link { color:#168fcb; text-decoration:underline; text-underline-offset:3px; }
+.contract-view-dialog .cv-counterparty-link:hover { color:#087bb1; }
 .contract-view-dialog .cv-party dl { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 10px; margin: 0; }
 .contract-view-dialog .cv-period { grid-template-columns: repeat(3, minmax(0, 1fr)); }
 .contract-view-dialog .cv-finance { display: grid; grid-template-columns: repeat(2,minmax(0,1fr)); gap: 16px; padding: 16px; background: #edf9ff; border-radius: 9px; }
@@ -38,7 +40,7 @@
 .contract-view-dialog .unknown { color: #798790; }
 .contract-view-dialog .cv-movement-title { font-size: 11px; font-weight: 500; color: #637580; margin: 16px 0 12px; }
 .contract-view-dialog footer { position: sticky; bottom: 0; display: flex; justify-content: flex-end; padding: 15px 26px; margin: 0; background: #fff; border-top: 1px solid #e6edf0; }
-.contract-view-dialog footer button { padding: 9px 22px; background: #168fcb; color: white; border: 1px solid #168fcb; border-radius: 7px; font: 12px Arial,sans-serif; cursor: pointer; }
+.contract-view-dialog footer button, .cp-inline .cp-close-tab { padding: 9px 22px; background: #168fcb; color: white; border: 1px solid #168fcb; border-radius: 7px; font: 12px Arial,sans-serif; cursor: pointer; }
 .contract-view-dialog :focus-visible { outline: 2px solid #168fcb; outline-offset: 3px; }
 @media(max-width:540px) {
  .contract-view-dialog .cv-header { padding: 18px; }

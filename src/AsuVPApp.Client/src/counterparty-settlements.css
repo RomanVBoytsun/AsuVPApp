@@ -27,8 +27,8 @@
 .cs-selected-contract p { margin:6px 0; font-size:12px; color:#7b8d99; }
 @media(max-width:750px) { .cs-report-selectors { flex-basis:100%; gap:16px; } .cs-report-selectors .cs-contract-lookup { max-width:none; gap:12px; } }
 .cs-body { padding:20px; }
+.cs-sales-block { margin-top:-12px; }
 .cs-dashboard h4 { margin:0 0 14px; font-size:13px; color:#506371; }
-.cs-period-status { display:inline-block; padding:6px 11px; border-radius:16px; background:#e2f3e7; color:#35784d; font-size:12px; font-weight:600; margin-bottom:14px; }
 .cs-metrics { display:grid; grid-template-columns:repeat(3,minmax(0,1fr)); gap:12px; margin-bottom:16px; }
 .cs-period-metrics { grid-template-columns:repeat(4,minmax(0,1fr)); }
 .cs-operational-metrics > .cs-metric:nth-child(-n+2) { grid-row:span 2; display:flex; flex-direction:column; justify-content:center; }
@@ -79,6 +79,11 @@ p.cs-note { margin:10px 0 0; }
 .cs-chart { overflow-x:auto; }
 .cs-chart svg { display:block; width:100%; min-width:560px; }
 .cs-chart text { fill:#7b8d99; font:10px Arial,sans-serif; }
+.cs-chart .cs-zero-label { fill:#455259; font-weight:700; paint-order:stroke; stroke:#fff; stroke-width:4px; stroke-linejoin:round; }
+.cs-monthly-balances .cs-chart svg { min-width:900px; }
+.cs-monthly-legend { display:flex; align-items:center; gap:8px; font-size:12px; color:#506371; }
+.cs-monthly-legend i { width:10px; height:10px; background:#209bd5; border-radius:50%; }
+.cs-monthly-value { min-height:18px; }
 .cs-conditions { margin:0; padding:8px 20px; }
 .cs-conditions > div { display:flex; justify-content:space-between; gap:20px; padding:18px 0; }
 .cs-conditions > div + div { border-top:1px solid #e6edf0; }

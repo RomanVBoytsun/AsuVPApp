@@ -8,6 +8,7 @@ using Microsoft.AspNetCore.Authentication.OpenIdConnect;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
+using Microsoft.Extensions.Configuration;
 using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols;
@@ -18,6 +19,18 @@ namespace AsuVPApp.Tests;
 
 public class AuthenticationTests
 {
+    [Fact]
+    public async Task ReadinessFailsClosedWhenChatConnectionIsMissing()
+    {
+        using var factory = Factory();
+        using var configured = factory.WithWebHostBuilder(builder => builder.ConfigureAppConfiguration((_, config) =>
+            config.AddInMemoryCollection(new Dictionary<string, string?> { ["ConnectionStrings:Chat"] = "" })));
+        using var client = Client(configured);
+        using var response = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.ServiceUnavailable, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Unhealthy", body.GetProperty("checks").GetProperty("Chat_DB").GetString());
+    }
     [Theory]
     [InlineData("GET", "/bff/telemetry")]
     [InlineData("POST", "/bff/telemetry")]
@@ -25,6 +38,8 @@ public class AuthenticationTests
     [InlineData("GET", "/bff/agreements?type=client")]
     [InlineData("GET", "/bff/counterparties")]
     [InlineData("GET", "/bff/precalculations")]
+    [InlineData("GET", "/bff/settlements/monthly-balances?companyId=11111111-1111-1111-1111-111111111111")]
+    [InlineData("GET", "/bff/agreements/operational-balances?type=client&ids=11111111-1111-1111-1111-111111111111")]
     [InlineData("GET", "/bff/access/me")]
     [InlineData("GET", "/bff/admin/access/")]
     [InlineData("POST", "/bff/admin/access/u1")]
@@ -97,6 +112,9 @@ public class AuthenticationTests
     [InlineData("/bff/counterparties", "/api/v1/counterparties")]
     [InlineData("/bff/precalculations?page=2&pageSize=20&search=A%26B&sort=amountAsc&from=2026-11-01&to=2026-11-16&stationFrom=A%26B&stationTo=C%2BD&agreement=D%26E&agreementStatus=with", "/api/v1/precalculations?page=2&pageSize=20&search=A%26B&sort=amountAsc&from=2026-11-01&to=2026-11-16&stationFrom=A%26B&stationTo=C%2BD&agreement=D%26E&agreementStatus=with")]
     [InlineData("/bff/agreements?type=partner", "/api/v1/agreements?type=partner")]
+    [InlineData("/bff/settlements/monthly-balances?companyId=11111111-1111-1111-1111-111111111111&type=client", "/api/v1/settlements/monthly-balances?companyId=11111111-1111-1111-1111-111111111111&type=client")]
+    [InlineData("/bff/agreements/operational-balances?type=client&ids=11111111-1111-1111-1111-111111111111", "/api/v1/agreements/operational-balances?type=client&ids=11111111-1111-1111-1111-111111111111")]
+    [InlineData("/bff/precalculations?companyId=11111111-1111-1111-1111-111111111111", "/api/v1/precalculations?page=1&pageSize=20&search=&sort=newest&companyId=11111111-1111-1111-1111-111111111111")]
     [InlineData("/bff/access/me", "/api/v1/access/me")]
     [InlineData("/bff/admin/access/", "/api/v1/admin/access/")]
     public async Task BusinessEndpointsForwardServerToken(string path, string upstream)

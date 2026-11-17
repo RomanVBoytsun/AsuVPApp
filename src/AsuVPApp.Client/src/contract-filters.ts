@@ -1,9 +1,9 @@
 import type { Contract } from './Contracts';
 export type ContractFilters = {
-  status: string; number: string; name: string; customer: string; performer: string;
+  status: string; negativeBalanceOnly: boolean; number: string; name: string; customer: string; performer: string;
   from: string; to: string; onDate: boolean; asof: string; template: string; okpo: string; unlimited: boolean;
 };
-export const emptyFilters = (): ContractFilters => ({ status: 'all', number: '', name: '', customer: '', performer: '', from: '', to: '', onDate: false,
+export const emptyFilters = (): ContractFilters => ({ status: 'all', negativeBalanceOnly: false, number: '', name: '', customer: '', performer: '', from: '', to: '', onDate: false,
   asof: new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' }).format(new Date()), template: '', okpo: '', unlimited: false });
 // isActive is calculated by the API using the current SQL Server date.
 export const defaultFilters = (): ContractFilters => ({ ...emptyFilters(), status: 'active' });
@@ -23,7 +23,7 @@ export function matchesFilters(row: Contract, f: ContractFilters) {
     && (!f.unlimited || !row.dateEnd);
 }
 export function filterCount(f: ContractFilters) {
-  return [f.status !== 'all', f.number.trim(), f.name.trim(), f.customer.trim(), f.performer.trim(), f.from, f.to, f.onDate, f.template.trim(), f.okpo.trim(), f.unlimited].filter(Boolean).length;
+  return [f.status !== 'all', f.negativeBalanceOnly, f.number.trim(), f.name.trim(), f.customer.trim(), f.performer.trim(), f.from, f.to, f.onDate, f.template.trim(), f.okpo.trim(), f.unlimited].filter(Boolean).length;
 }
 
 

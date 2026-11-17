@@ -3,11 +3,10 @@ import { ChevronDown, Search, SlidersHorizontal, X } from 'lucide-react';
 import { emptyFilters, filterCount, type ContractFilters } from './contract-filters';
 import './contract-filter.css';
 
-type Props = { value: ContractFilters; type: string; types: {id: string; title: string}[]; onApply: (filters: ContractFilters, type: string) => void; onClose: () => void };
-export default function ContractFilter({ value, type, types, onApply, onClose }: Props) {
+type Props = { value: ContractFilters; onApply: (filters: ContractFilters) => void; onClose: () => void };
+export default function ContractFilter({ value, onApply, onClose }: Props) {
   const dialog = useRef<HTMLDialogElement>(null);
   const [draft, setDraft] = useState(() => ({ ...value }));
-  const [draftType, setDraftType] = useState(type);
   const [error, setError] = useState('');
   useEffect(() => {
     const el = dialog.current!;
@@ -20,10 +19,10 @@ export default function ContractFilter({ value, type, types, onApply, onClose }:
   const set = <K extends keyof ContractFilters>(key: K, value: ContractFilters[K]) => { setDraft(old => ({ ...old, [key]: value })); setError(''); };
   return <dialog ref={dialog} className="contract-filter-dialog" aria-labelledby="contract-filter-title" onCancel={onClose} onClick={e => { if (e.target === dialog.current) { const r = dialog.current.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) onClose(); } }}>
     <header><div><span className="cf-eyebrow">ВЗАИМОРАСЧЁТЫ / ДОГОВОРЫ</span><h2 id="contract-filter-title">Фильтр договоров</h2></div><button type="button" className="cf-close" aria-label="Закрыть фильтр" onClick={onClose}><X size={20}/></button></header>
-    <form onSubmit={e => { e.preventDefault(); if (draft.from && draft.to && draft.from > draft.to) { setError('Дата «По» должна быть не раньше даты «С».'); return; } onApply(draft, draftType); }}>
+    <form onSubmit={e => { e.preventDefault(); if (draft.from && draft.to && draft.from > draft.to) { setError('Дата «По» должна быть не раньше даты «С».'); return; } onApply(draft); }}>
       <div className="cf-block"><h3>Основное</h3><div className="cf-grid">
-        <label className="cf-selected">Тип договора<select value={draftType} onChange={e => setDraftType(e.target.value)}>{types.map(t => <option value={t.id} key={t.id}>{t.title}</option>)}</select></label>
-        <label className={draft.status !== 'all' ? 'cf-selected' : ''}>Статус<select value={draft.status} onChange={e => set('status', e.target.value)}><option value="all">Все договоры</option><option value="active">Действует</option><option value="inactive">Не действует</option></select></label>
+        <label className={'cf-full-row' + (draft.status !== 'all' ? ' cf-selected' : '')}>Статус<select value={draft.status} onChange={e => set('status', e.target.value)}><option value="all">Все договоры</option><option value="active">Действует</option><option value="inactive">Не действует</option></select></label>
+        <label className={'cf-check cf-full-row' + (draft.negativeBalanceOnly ? ' cf-selected' : '')}><input type="checkbox" checked={draft.negativeBalanceOnly} onChange={e => set('negativeBalanceOnly', e.target.checked)}/>Только отрицательное сальдо</label>
         <label className={draft.number.trim() ? 'cf-selected' : ''}>Номер договора<input value={draft.number} onChange={e => set('number', e.target.value)} placeholder="Например, РАТ/ЦО/17-138"/></label>
         <label className={draft.name.trim() ? 'cf-selected' : ''}>Наименование<input value={draft.name} onChange={e => set('name', e.target.value)} placeholder="Содержит текст…"/></label>
       </div></div>
@@ -41,7 +40,7 @@ export default function ContractFilter({ value, type, types, onApply, onClose }:
         <label className={'cf-check' + (draft.unlimited ? ' cf-selected' : '')}><input type="checkbox" checked={draft.unlimited} onChange={e => set('unlimited', e.target.checked)}/>Без даты окончания</label>
       </div></details>
       {error && <p className="cf-error" role="alert">{error}</p>}
-      <footer><button type="button" className="cf-reset" onClick={() => { setDraft(emptyFilters()); setDraftType(type); setError(''); }}>Сбросить всё</button><div><button type="button" className="cf-cancel" onClick={onClose}>Отмена</button><button type="submit" className="cf-apply"><SlidersHorizontal size={15}/>Применить{filterCount(draft) > 0 && <span>{filterCount(draft)}</span>}</button></div></footer>
+      <footer><button type="button" className="cf-reset" onClick={() => { setDraft(emptyFilters()); setError(''); }}>Сбросить всё</button><div><button type="button" className="cf-cancel" onClick={onClose}>Отмена</button><button type="submit" className="cf-apply"><SlidersHorizontal size={15}/>Применить{filterCount(draft) > 0 && <span>{filterCount(draft)}</span>}</button></div></footer>
     </form>
   </dialog>;
 }

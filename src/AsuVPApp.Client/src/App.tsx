@@ -33,7 +33,7 @@ const navigationMenus = [
       { path: '/settlements/contracts', title: 'Договоры', description: 'Реестр договоров с контрагентами', icon: FileText },
     ] },
     { title: 'Заказы', links: [
-      { path: '/settlements/tariff-calculator', title: 'Тарифный калькулятор', description: 'Расчёты стоимости перевозок', icon: Gauge },
+      { path: '/settlements/tariff-calculator', title: 'Запрос тавки на перевозку', description: 'Расчёты стоимости перевозок', icon: Gauge },
     ] },
   ] },
   { title: 'Система', groups: systemGroups },
@@ -77,7 +77,6 @@ function Workspace({ session }: { session: Session }) {
   const [loading, setLoading] = useState(true);
   const [error, setError] = useState('');
   const [healthError, setHealthError] = useState('');
-  const [updated, setUpdated] = useState<string>();
   const [query, setQuery] = useState('');
   const [access, setAccess] = useState<MyAccess | null>(null);
   const [accessError, setAccessError] = useState('');
@@ -117,7 +116,7 @@ function Workspace({ session }: { session: Session }) {
         setHealth(body);
       }).catch(() => { setHealth(null); setHealthError('Не удалось проверить состояние сервисов.'); }),
     ]);
-    setUpdated(new Date().toISOString()); setLoading(false);
+    setLoading(false);
   }, [canRead]);
   useEffect(() => { void refresh(); }, [refresh]);
   useEffect(() => { setOpen(null); setMobile(false); setQuery(''); }, [pathname]);
@@ -173,12 +172,11 @@ function Workspace({ session }: { session: Session }) {
       {pathname === '/access' && <section className="card access-page"><span className="avatar large">{initials(session.name)}</span><div><span className="eyebrow">ПРОФИЛЬ ПОЛЬЗОВАТЕЛЯ</span><h2>{session.name}</h2><p>{session.username}</p><a className="secondary password-button" href="/auth/change-password"><ShieldCheck size={16}/>Сменить пароль в Keycloak</a><h3>Назначенные роли</h3><div className="role-list">{session.roles.map(role => <span className="role" key={role}><ShieldCheck size={14}/>{role}</span>)}</div><div className="permission-list"><p><span className={canRead ? 'good' : 'muted'}>{canRead ? <Check size={17}/> : <X size={17}/>}</span>Чтение телеметрии</p><p><span className={canWrite ? 'good' : 'muted'}>{canWrite ? <Check size={17}/> : <X size={17}/>}</span>Передача показаний</p></div><button className="secondary" onClick={logout}><LogOut size={16}/>Завершить сессию</button></div></section>}
       {pathname === '/settlements/counterparties' && canOpen(pathname) && (new URLSearchParams(search).get('counterpartyId') ? <CounterpartyWindow key={search} id={new URLSearchParams(search).get('counterpartyId')!}/> : <Counterparties/>)}
       {pathname === '/settlements/tariff-calculator' && canOpen(pathname) && <TariffCalculator/>}
-      {pathname === '/settlements/contracts' && canOpen(pathname) && <section className="card contract-section"><nav className="contract-type-tabs" aria-label="Типы договоров">{contractTypes.map(type => <Link className={type.id === contractType ? 'active' : ''} key={type.id} to={'/settlements/contracts?type=' + type.id}>{type.title}</Link>)}</nav>{selectedContract ? <Contracts type={selectedContract.id} types={contractTypes}/> : <div className="business-placeholder"><ShieldCheck size={32}/><h2>Нет доступа к этому типу договоров</h2><p>Выберите разрешённый тип или обратитесь к администратору.</p></div>}</section>}
+      {pathname === '/settlements/contracts' && canOpen(pathname) && <section className="card contract-section"><nav className="contract-type-tabs" aria-label="Типы договоров">{contractTypes.map(type => <Link className={type.id === contractType ? 'active' : ''} key={type.id} to={'/settlements/contracts?type=' + type.id}>{type.title}</Link>)}</nav>{selectedContract ? <Contracts type={selectedContract.id}/> : <div className="business-placeholder"><ShieldCheck size={32}/><h2>Нет доступа к этому типу договоров</h2><p>Выберите разрешённый тип или обратитесь к администратору.</p></div>}</section>}
       {restrictedPage && !access && <div className="notice"><LoaderCircle size={17} className="spin"/>{accessError || 'Проверяем права доступа…'}</div>}
       {restrictedPage && access && !canOpen(pathname) && <section className="card business-placeholder"><ShieldCheck size={32}/><h2>Доступ закрыт</h2><p>У вашей учётной записи нет права на просмотр этого раздела. Обратитесь к администратору.</p></section>}
       {pathname === '/administration/access' && access?.isAdministrator && <AccessSettings session={session}/>}
       {!current && <Empty title="Страница не найдена" text="Выберите раздел в верхнем меню."/>}
-      <footer><span><span className="footer-dot"/>АСУ ВП <span className="footer-separator">/</span> Рабочее пространство</span><span>{loading ? 'Обновление…' : 'Проверено: ' + (updated ? new Date(updated).toLocaleTimeString('ru-RU') : '—')}</span></footer>
     </main>
   </div>;
 }

@@ -4,9 +4,14 @@ public static class ContractEndpoints
 {
     public static void MapContractEndpoints(this WebApplication app)
     {
+        app.MapGet("/bff/settlements/monthly-balances",(Guid companyId,Guid? contractId,string? type,HttpContext context,IHttpClientFactory clients)=>
+            ApiProxy.SendAsync(context,clients,HttpMethod.Get,$"/api/v1/settlements/monthly-balances?companyId={companyId:D}"+
+                (contractId.HasValue?$"&contractId={contractId.Value:D}":"")+(type is not null?"&type="+Uri.EscapeDataString(type):""),TimeSpan.FromSeconds(100))).RequireAuthorization();
+        app.MapGet("/bff/agreements/operational-balances", (string? type,string? ids,HttpContext context,IHttpClientFactory clients)=>
+            ApiProxy.SendAsync(context,clients,HttpMethod.Get,"/api/v1/agreements/operational-balances?type="+Uri.EscapeDataString(type??"")+"&ids="+Uri.EscapeDataString(ids??""),TimeSpan.FromSeconds(100))).RequireAuthorization();
         app.MapGet("/bff/precalculations", (int? page, int? pageSize, string? search, string? sort,
             DateOnly? from, DateOnly? to, string? stationFrom, string? stationTo, string? agreement, string? agreementStatus,
-            HttpContext context, IHttpClientFactory clients) =>
+            Guid? companyId, HttpContext context, IHttpClientFactory clients) =>
             ApiProxy.SendAsync(context, clients, HttpMethod.Get,
                 $"/api/v1/precalculations?page={page ?? 1}&pageSize={pageSize ?? 20}" +
                 "&search=" + Uri.EscapeDataString(search ?? "") + "&sort=" + Uri.EscapeDataString(sort ?? "newest") +
@@ -15,7 +20,8 @@ public static class ContractEndpoints
                 (stationFrom is not null ? "&stationFrom=" + Uri.EscapeDataString(stationFrom) : "") +
                 (stationTo is not null ? "&stationTo=" + Uri.EscapeDataString(stationTo) : "") +
                 (agreement is not null ? "&agreement=" + Uri.EscapeDataString(agreement) : "") +
-                (agreementStatus is not null ? "&agreementStatus=" + Uri.EscapeDataString(agreementStatus) : ""), TimeSpan.FromSeconds(90))).RequireAuthorization();
+                (agreementStatus is not null ? "&agreementStatus=" + Uri.EscapeDataString(agreementStatus) : "") +
+                (companyId.HasValue ? "&companyId=" + companyId.Value.ToString("D") : ""), TimeSpan.FromSeconds(90))).RequireAuthorization();
         app.MapGet("/bff/settlements/opening-balance",(Guid companyId,Guid? contractId,DateOnly before,DateOnly? through,string? type,
             HttpContext context,IHttpClientFactory clients)=>ApiProxy.SendAsync(context,clients,HttpMethod.Get,
                 $"/api/v1/settlements/opening-balance?companyId={companyId:D}&before={before:yyyy-MM-dd}"+

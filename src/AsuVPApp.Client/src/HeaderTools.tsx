@@ -1,7 +1,7 @@
 import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
-import { ArrowRight, Bell, Check, CheckCheck, ChevronDown, CircleHelp, ExternalLink, KeyRound, LoaderCircle, LogOut, Mail, Menu, MessageCircle, Search, Send, ShieldCheck, X } from 'lucide-react';
+import { ArrowRight, Bell, Check, CheckCheck, ChevronDown, CircleHelp, ExternalLink, Info, KeyRound, LoaderCircle, LogOut, Mail, Menu, MessageCircle, Search, Send, ShieldCheck, X } from 'lucide-react';
 import { initials, request, type Session } from './api';
 import { feedbackMailto, searchSections, sectionHelp, type Section } from './portal-tools';
 import './header-tools.css';
@@ -9,7 +9,7 @@ import './header-tools.css';
 type Notice = { id: number; title: string; text: string; link: string; read: boolean; createdAt: string };
 type Snapshot = { notices: Notice[]; unreadChat: number; unreadNotifications: number; feedbackEmail: string };
 type Message = { sequence: number; id: string; authorId: string; authorName: string; text: string; createdAt: string };
-type Panel = 'search' | 'chat' | 'notifications' | 'help' | 'feedback';
+type Panel = 'search' | 'chat' | 'notifications' | 'help' | 'feedback' | 'about';
 const date = (value: string) => new Date(value).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
 export default function HeaderTools({ session, sections, onLogout, mobile, onMobile }: { session: Session; sections: Section[]; onLogout: () => void; mobile: boolean; onMobile: () => void }) {
@@ -29,7 +29,7 @@ export default function HeaderTools({ session, sections, onLogout, mobile, onMob
     try { setSnapshot(await request<Snapshot>('/bff/portal/snapshot')); setError(''); }
     catch { setError('Не удалось загрузить сообщения и уведомления.'); }
   }, []);
-  const open = useCallback((next: Panel) => { if (!(document.activeElement as HTMLElement)?.closest('[role="dialog"]')) opener.current = document.activeElement as HTMLElement; setProfile(false); setPanel(next); }, []);
+  const open = useCallback((next: Panel) => { if (!(document.activeElement as HTMLElement)?.closest('[role="dialog"]')) opener.current = next === 'about' ? profileRef.current?.querySelector('.profile-trigger') ?? null : document.activeElement as HTMLElement; setProfile(false); setPanel(next); }, []);
   useEffect(() => {
     void refresh(); const interval = setInterval(() => { if (!document.hidden) void refresh(); }, 15000);
     return () => clearInterval(interval);
@@ -45,7 +45,7 @@ export default function HeaderTools({ session, sections, onLogout, mobile, onMob
   }, [open]);
   const badge = (count: number) => count > 0 ? <span className="tool-badge">{count > 99 ? '99+' : count}</span> : null;
   const markNotice = async (id: number) => { await post('/bff/portal/notifications/' + id + '/read', {}); await refresh(); };
-  const titles: Record<Panel, string> = { search: 'Поиск по разделам', chat: 'Общий чат', notifications: 'Уведомления', help: 'Справка по разделу', feedback: 'Обратная связь' };
+  const titles: Record<Panel, string> = { about: 'О программе', search: 'Поиск по разделам', chat: 'Общий чат', notifications: 'Уведомления', help: 'Справка по разделу', feedback: 'Обратная связь' };
   return <>
     <div className="header-right portal-toolbar">
       <button className="section-search-button" aria-label="Поиск по разделам" title="Поиск по разделам (Ctrl+K)" onClick={() => open('search')}><Search size={18}/><span>Найти раздел</span><kbd>Ctrl K</kbd></button>
@@ -56,7 +56,7 @@ export default function HeaderTools({ session, sections, onLogout, mobile, onMob
       <div className="toolbar-divider"/>
       <div className="profile-menu" ref={profileRef} onBlur={e => { if (!e.currentTarget.contains(e.relatedTarget)) setProfile(false); }}>
         <button className="profile-trigger" aria-label={'Профиль пользователя: ' + session.name} aria-expanded={profile} aria-controls="profile-dropdown" onClick={() => setProfile(!profile)}><span className="profile-name">{session.name}</span><span className="avatar">{initials(session.name)}</span><ChevronDown size={13}/></button>
-        {profile && <div className="profile-dropdown" id="profile-dropdown"><strong>{session.name}</strong><small>{session.username}</small><Link to="/access" onClick={() => setProfile(false)}><ShieldCheck size={16}/>Мой профиль</Link><a href="/auth/change-password"><KeyRound size={16}/>Сменить пароль<KeyRound className="profile-link-end" size={12}/></a><button onClick={onLogout}><LogOut size={16}/>Выйти из приложения</button></div>}
+        {profile && <div className="profile-dropdown" id="profile-dropdown"><strong>{session.name}</strong><small>{session.username}</small><Link to="/access" onClick={() => setProfile(false)}><ShieldCheck size={16}/>Мой профиль</Link><a href="/auth/change-password"><KeyRound size={16}/>Сменить пароль<KeyRound className="profile-link-end" size={12}/></a><button onClick={() => open('about')}><Info size={16}/>{titles.about}</button><button onClick={onLogout}><LogOut size={16}/>Выйти из приложения</button></div>}
       </div>
       <button className="icon-button mobile-toggle" aria-label="Открыть меню" aria-expanded={mobile} onClick={onMobile}>{mobile ? <X/> : <Menu/>}</button>
     </div>
@@ -65,6 +65,7 @@ export default function HeaderTools({ session, sections, onLogout, mobile, onMob
       {panel === 'chat' && <ChatPanel session={session} post={post} refresh={refresh} draft={draft} setDraft={setDraft} draftId={draftId}/>}
       {panel === 'notifications' && <div className="notification-panel"><div className="panel-subheading"><span>{snapshot?.unreadNotifications ?? 0} непрочитанных</span><button disabled={!snapshot?.unreadNotifications} onClick={() => void markNotice(0).catch(() => setError('Не удалось отметить уведомления.'))}><CheckCheck size={15}/>Прочитать все</button></div>{error && <p className="tool-error" role="alert">{error}<button onClick={() => void refresh()}>Повторить</button></p>}{!snapshot ? <Loading/> : !snapshot.notices.length ? <PanelEmpty title="Уведомлений пока нет" text="Здесь появятся новые сообщения чата и подтверждения сохранения показаний."/> : snapshot.notices.map(notice => <button className={'notification-item ' + (!notice.read ? 'unread' : '')} key={notice.id} onClick={() => { void markNotice(notice.id).catch(() => setError('Не удалось отметить уведомление.')); if (notice.link === '/?panel=chat') open('chat'); else { setPanel(null); navigate(notice.link); } }}><span className="notice-indicator"/><span><strong>{notice.title}</strong><p>{notice.text}</p><time>{date(notice.createdAt)}</time></span><ArrowRight size={15}/></button>)}</div>}
       {panel === 'help' && <div className="help-panel"><span className="panel-eyebrow">ТЕКУЩИЙ РАЗДЕЛ</span><h3>{sectionHelp[pathname]?.title ?? section.title}</h3><p>{sectionHelp[pathname]?.text ?? section.description}</p><ol>{(sectionHelp[pathname]?.steps ?? ['Выберите раздел в основном меню.']).map(step => <li key={step}>{step}</li>)}</ol><div className="help-tip"><Search size={19}/><p>Быстро найти другой раздел можно через поиск в шапке или сочетание <kbd>Ctrl K</kbd>.</p></div><button className="secondary" onClick={() => open('feedback')}><Mail size={16}/>Сообщить о проблеме</button></div>}
+      {panel === 'about' && <AboutPanel applicationVersion={session.applicationVersion}/>}
       {panel === 'feedback' && <FeedbackPanel section={section} session={session} defaultEmail={snapshot?.feedbackEmail ?? ''}/>}
     </Dialog>}
   </>;
@@ -93,8 +94,20 @@ function Dialog({ title, children, onClose, opener, wide }: { title: string; chi
     document.addEventListener('keydown', handler);
     return () => { document.removeEventListener('keydown', handler); document.body.style.overflow = previousOverflow; if (root) root.inert = false; opener.current?.focus(); };
   }, [opener, title]);
-  return createPortal(<div className={'tools-overlay ' + (wide ? 'search-overlay' : '')}><button className="tools-backdrop" tabIndex={-1} aria-label="Закрыть панель" onClick={onClose}/><section className="tools-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={container}><header><h2 id={titleId}>{title}</h2><button className="icon-button" aria-label="Закрыть" onClick={onClose}><X size={20}/></button></header>{children}</section></div>, document.body);
+  return createPortal(<div className={'tools-overlay ' + (wide ? 'search-overlay' : '')}><button className="tools-backdrop" tabIndex={-1} aria-label="Закрыть панель" onClick={onClose}/><section className="tools-dialog" role="dialog" aria-modal="true" aria-labelledby={titleId} ref={container}><header><h2 id={titleId}>{title}</h2><button className="icon-button" aria-label="Закрыть" onClick={onClose}><X size={20}/></button></header><div className="tools-dialog-body">{children}</div></section></div>, document.body);
 }
+function AboutPanel({ applicationVersion }: { applicationVersion?: string }) {
+  const [apiVersion, setApiVersion] = useState<string | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    void request<{ version?: string }>('/bff/api-version', { signal: controller.signal, cache: 'no-store' })
+      .then(result => setApiVersion(result.version || 'недоступна'))
+      .catch(() => { if (!controller.signal.aborted) setApiVersion('недоступна'); });
+    return () => controller.abort();
+  }, []);
+  return <div className="help-panel"><h3>АСУ ВП</h3><p>Версия приложения: {applicationVersion ?? 'недоступна'}</p><p aria-live="polite">Версия API: {apiVersion ?? 'загрузка…'}</p></div>;
+}
+
 function Loading() { return <div className="tool-loading"><LoaderCircle className="spin" size={22}/><span>Загрузка…</span></div>; }
 function PanelEmpty({ title, text }: { title: string; text: string }) { return <div className="panel-empty"><Bell size={30}/><h3>{title}</h3><p>{text}</p></div>; }
 

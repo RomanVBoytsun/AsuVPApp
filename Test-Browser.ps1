@@ -54,7 +54,7 @@ try {
     Invoke-RestMethod -Method Delete -Uri ($base+'/users/'+$userId) -Headers $headers | Out-Null
     if ($userBId) { Invoke-RestMethod -Method Delete -Uri ($base+'/users/'+$userBId) -Headers $headers | Out-Null }
     Write-Output 'Temporary QA users removed.'
-    dotnet run --project (Join-Path $PSScriptRoot 'tests/AsuVPApp.QaCleanup/AsuVPApp.QaCleanup.csproj') -- 'C:\inetpub\AsuVPApp\App_Data\portal.db' $userId $userBId
+    dotnet run --project (Join-Path $PSScriptRoot 'tests/AsuVPApp.QaCleanup/AsuVPApp.QaCleanup.csproj') -- 'C:\inetpub\AsuVPApp\appsettings.Local.json' $userId $userBId
     if ($LASTEXITCODE -ne 0) { throw 'Portal QA cleanup failed' }
     $idPath = Join-Path $PSScriptRoot 'artifacts/qa-reading-id.txt'
     if (Test-Path -LiteralPath $idPath) {
