@@ -21,3 +21,4 @@ test-results/
 *.db
 *.db-shm
 *.db-wal
+/src/AsuVPApp.Server/.build-number

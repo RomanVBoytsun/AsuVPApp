@@ -1,101 +1,123 @@
-using Microsoft.Data.Sqlite;
+using System.Data;
+using Npgsql;
 
 namespace AsuVPApp.Server;
 
 public record ChatMessage(long Sequence, string Id, string AuthorId, string AuthorName, string Text, DateTimeOffset CreatedAt);
 public record PortalNotice(long Id, string Title, string Text, string Link, bool Read, DateTimeOffset CreatedAt);
 
-public sealed class PortalStore
+public sealed class PortalStore(NpgsqlDataSource dataSource)
 {
-    private readonly string connectionString;
-    public PortalStore(string directory)
+    private static NpgsqlCommand Command(NpgsqlConnection connection, string sql, NpgsqlTransaction? transaction = null,
+        params (string Name, object Value)[] parameters)
     {
-        Directory.CreateDirectory(directory);
-        connectionString = new SqliteConnectionStringBuilder { DataSource = Path.Combine(directory, "portal.db"), DefaultTimeout = 10 }.ToString();
-        using var connection = Open();
-        using var command = connection.CreateCommand();
-        command.CommandText = """
-            PRAGMA journal_mode=WAL;
-            CREATE TABLE IF NOT EXISTS Users (Id TEXT PRIMARY KEY, ChatReadThrough INTEGER NOT NULL DEFAULT 0);
-            CREATE TABLE IF NOT EXISTS Messages (
-                Sequence INTEGER PRIMARY KEY AUTOINCREMENT, Id TEXT NOT NULL UNIQUE,
-                AuthorId TEXT NOT NULL, AuthorName TEXT NOT NULL, Text TEXT NOT NULL, CreatedAt INTEGER NOT NULL);
-            CREATE TABLE IF NOT EXISTS Notices (
-                Id INTEGER PRIMARY KEY AUTOINCREMENT, UserId TEXT NOT NULL, Title TEXT NOT NULL,
-                Text TEXT NOT NULL, Link TEXT NOT NULL, IsRead INTEGER NOT NULL DEFAULT 0, CreatedAt INTEGER NOT NULL, SourceMessageId TEXT);
-            CREATE INDEX IF NOT EXISTS IX_Notices_UserId_Id ON Notices(UserId, Id);
-            """;
-        command.ExecuteNonQuery();
-    }
-
-    private SqliteConnection Open() { var c = new SqliteConnection(connectionString); c.Open(); return c; }
-    private static SqliteCommand Command(SqliteConnection c, string sql, params (string Name, object Value)[] args)
-    {
-        var command = c.CreateCommand(); command.CommandText = sql;
-        foreach (var (name, value) in args) command.Parameters.AddWithValue(name, value);
+        var command = new NpgsqlCommand(sql, connection, transaction);
+        foreach (var (name, value) in parameters) command.Parameters.AddWithValue(name, value);
         return command;
     }
-    public void Enroll(string userId)
+
+    private static async Task Enroll(NpgsqlConnection c, string userId, CancellationToken ct, NpgsqlTransaction? tx = null)
     {
-        using var c = Open(); using var command = Command(c, "INSERT OR IGNORE INTO Users(Id) VALUES($user)", ("$user", userId));
-        command.ExecuteNonQuery();
+        await using var command = Command(c, "INSERT INTO users(id) VALUES(@user) ON CONFLICT(id) DO NOTHING", tx, ("user", userId));
+        await command.ExecuteNonQueryAsync(ct);
     }
-    public (List<PortalNotice> Notices, long UnreadChat, long UnreadNotifications) Snapshot(string userId)
+    public async Task EnrollAsync(string userId, CancellationToken ct = default)
     {
-        Enroll(userId);
-        using var c = Open();
-        using var chatCount = Command(c, "SELECT COUNT(*) FROM Messages WHERE AuthorId<>$user AND Sequence>(SELECT ChatReadThrough FROM Users WHERE Id=$user)", ("$user", userId));
-        var unreadChat = (long)chatCount.ExecuteScalar()!;
-        using var noticeCount = Command(c, "SELECT COUNT(*) FROM Notices WHERE UserId=$user AND IsRead=0", ("$user", userId));
-        var unread = (long)noticeCount.ExecuteScalar()!;
-        using var query = Command(c, "SELECT Id,Title,Text,Link,IsRead,CreatedAt FROM Notices WHERE UserId=$user ORDER BY Id DESC LIMIT 100", ("$user", userId));
-        using var reader = query.ExecuteReader();
-        var notices = new List<PortalNotice>();
-        while (reader.Read()) notices.Add(new(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetInt64(4) != 0, DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5))));
-        return (notices, unreadChat, unread);
+        await using var c = await dataSource.OpenConnectionAsync(ct);
+        await Enroll(c, userId, ct);
     }
-    public List<ChatMessage> Messages()
+    public async Task<(List<PortalNotice> Notices, long UnreadChat, long UnreadNotifications)> SnapshotAsync(string userId, CancellationToken ct = default)
     {
-        using var c = Open(); using var query = Command(c, "SELECT Sequence,Id,AuthorId,AuthorName,Text,CreatedAt FROM Messages ORDER BY Sequence DESC LIMIT 100");
-        using var reader = query.ExecuteReader(); var messages = new List<ChatMessage>();
-        while (reader.Read()) messages.Add(ReadMessage(reader));
+        await using var c = await dataSource.OpenConnectionAsync(ct);
+        await Enroll(c, userId, ct);
+        await using var tx = await c.BeginTransactionAsync(IsolationLevel.RepeatableRead, ct);
+        await using var query = Command(c, """
+            SELECT (SELECT COUNT(*) FROM messages WHERE author_id<>@user AND sequence>
+                       (SELECT chat_read_through FROM users WHERE id=@user)),
+                   (SELECT COUNT(*) FROM notices WHERE user_id=@user AND NOT is_read);
+            SELECT id,title,text,link,is_read,created_at FROM notices WHERE user_id=@user ORDER BY id DESC LIMIT 100;
+            """, tx, ("user", userId));
+        long unreadChat, unread; var notices = new List<PortalNotice>();
+        await using (var reader = await query.ExecuteReaderAsync(ct))
+        {
+            await reader.ReadAsync(ct); unreadChat = reader.GetInt64(0); unread = reader.GetInt64(1);
+            await reader.NextResultAsync(ct);
+            while (await reader.ReadAsync(ct)) notices.Add(new(reader.GetInt64(0), reader.GetString(1), reader.GetString(2),
+                reader.GetString(3), reader.GetBoolean(4), reader.GetFieldValue<DateTimeOffset>(5)));
+        }
+        await tx.CommitAsync(ct); return (notices, unreadChat, unread);
+    }
+    public async Task<List<ChatMessage>> MessagesAsync(CancellationToken ct = default)
+    {
+        await using var c = await dataSource.OpenConnectionAsync(ct);
+        await using var query = Command(c, "SELECT sequence,id,author_id,author_name,text,created_at FROM messages ORDER BY sequence DESC LIMIT 100");
+        await using var reader = await query.ExecuteReaderAsync(ct); var messages = new List<ChatMessage>();
+        while (await reader.ReadAsync(ct)) messages.Add(ReadMessage(reader));
         messages.Reverse(); return messages;
     }
-    private static ChatMessage ReadMessage(SqliteDataReader reader) => new(reader.GetInt64(0), reader.GetString(1), reader.GetString(2), reader.GetString(3), reader.GetString(4), DateTimeOffset.FromUnixTimeMilliseconds(reader.GetInt64(5)));
+    private static ChatMessage ReadMessage(NpgsqlDataReader reader) => new(reader.GetInt64(0), reader.GetString(1),
+        reader.GetString(2), reader.GetString(3), reader.GetString(4), reader.GetFieldValue<DateTimeOffset>(5));
 
-    public (ChatMessage Message, bool Created) Send(string id, string userId, string name, string text)
+    public async Task<(ChatMessage Message, bool Created)> SendAsync(string id, string userId, string name, string text, CancellationToken ct = default)
     {
-        using var c = Open(); using var tx = c.BeginTransaction();
-        using var existingQuery = Command(c, "SELECT Sequence,Id,AuthorId,AuthorName,Text,CreatedAt FROM Messages WHERE Id=$id", ("$id", id));
-        existingQuery.Transaction = tx;
-        using (var reader = existingQuery.ExecuteReader())
+        await using var c = await dataSource.OpenConnectionAsync(ct);
+        await using var tx = await c.BeginTransactionAsync(ct);
+        await Enroll(c, userId, ct, tx);
+        var now = DateTimeOffset.FromUnixTimeMilliseconds(DateTimeOffset.UtcNow.ToUnixTimeMilliseconds());
+        await using var add = Command(c, """
+            INSERT INTO messages(id,author_id,author_name,text,created_at) VALUES(@id,@user,@name,@text,@now)
+            ON CONFLICT(id) DO NOTHING RETURNING sequence;
+            """, tx, ("id", id), ("user", userId), ("name", name), ("text", text), ("now", now));
+        var result = await add.ExecuteScalarAsync(ct);
+        if (result is null)
         {
-            if (reader.Read())
+            await using var query = Command(c, "SELECT sequence,id,author_id,author_name,text,created_at FROM messages WHERE id=@id", tx, ("id", id));
+            ChatMessage existing;
+            await using (var reader = await query.ExecuteReaderAsync(ct))
             {
-                var existing = ReadMessage(reader);
-                if (existing.AuthorId != userId || existing.Text != text) throw new InvalidOperationException("Message id conflict");
-                return (existing, false);
+                if (!await reader.ReadAsync(ct)) throw new InvalidOperationException("Message id conflict");
+                existing = ReadMessage(reader);
             }
+            if (existing.AuthorId != userId || existing.Text != text) throw new InvalidOperationException("Message id conflict");
+            await tx.CommitAsync(ct); return (existing, false);
         }
-        var now = DateTimeOffset.UtcNow;
-        using var add = Command(c, "INSERT INTO Messages(Id,AuthorId,AuthorName,Text,CreatedAt) VALUES($id,$user,$name,$text,$now) RETURNING Sequence", ("$id", id), ("$user", userId), ("$name", name), ("$text", text), ("$now", now.ToUnixTimeMilliseconds()));
-        add.Transaction = tx; var sequence = (long)add.ExecuteScalar()!;
-        using var notify = Command(c, "INSERT INTO Notices(UserId,Title,Text,Link,CreatedAt,SourceMessageId) SELECT Id,'Новое сообщение в чате',$text,'/?panel=chat',$now,$id FROM Users WHERE Id<>$user", ("$text", name + ": " + (text.Length > 160 ? text[..160] + "…" : text)), ("$now", now.ToUnixTimeMilliseconds()), ("$user", userId), ("$id", id));
-        notify.Transaction = tx; notify.ExecuteNonQuery(); tx.Commit();
+        var sequence = (long)result;
+        await using var notify = Command(c, """
+            INSERT INTO notices(user_id,title,text,link,created_at,source_message_id)
+            SELECT id,'Новое сообщение в чате',@text,'/?panel=chat',@now,@id FROM users WHERE id<>@user;
+            """, tx, ("text", name + ": " + (text.Length > 160 ? text[..160] + "…" : text)),
+            ("now", now), ("id", id), ("user", userId));
+        await notify.ExecuteNonQueryAsync(ct); await tx.CommitAsync(ct);
         return (new(sequence, id, userId, name, text, now), true);
     }
-    public void ReadChat(string userId, long through)
+    public async Task ReadChatAsync(string userId, long through, CancellationToken ct = default)
     {
-        Enroll(userId);
-        using var c = Open(); using var command = Command(c, "UPDATE Users SET ChatReadThrough=MAX(ChatReadThrough,MIN($through,COALESCE((SELECT MAX(Sequence) FROM Messages),0))) WHERE Id=$user", ("$user", userId), ("$through", Math.Max(0, through)));
-        command.ExecuteNonQuery();
+        await using var c = await dataSource.OpenConnectionAsync(ct); await Enroll(c, userId, ct);
+        await using var command = Command(c, """
+            UPDATE users SET chat_read_through=GREATEST(chat_read_through,
+                LEAST(@through,COALESCE((SELECT MAX(sequence) FROM messages),0))) WHERE id=@user;
+            """, null, ("user", userId), ("through", Math.Max(0, through)));
+        await command.ExecuteNonQueryAsync(ct);
     }
-    public void ReadNotice(string userId, long id)
+    public async Task ReadNoticeAsync(string userId, long id, CancellationToken ct = default)
     {
-        using var c = Open(); using var command = Command(c, "UPDATE Notices SET IsRead=1 WHERE UserId=$user AND ($id=0 OR Id=$id)", ("$user", userId), ("$id", id)); command.ExecuteNonQuery();
+        await using var c = await dataSource.OpenConnectionAsync(ct);
+        await using var command = Command(c, "UPDATE notices SET is_read=true WHERE user_id=@user AND (@id=0 OR id=@id)", null,
+            ("user", userId), ("id", id));
+        await command.ExecuteNonQueryAsync(ct);
     }
-    public void Notify(string userId, string title, string text, string link)
+    public async Task NotifyAsync(string userId, string title, string text, string link, CancellationToken ct = default)
     {
-        using var c = Open(); using var command = Command(c, "INSERT INTO Notices(UserId,Title,Text,Link,CreatedAt) VALUES($user,$title,$text,$link,$now)", ("$user", userId), ("$title", title), ("$text", text), ("$link", link), ("$now", DateTimeOffset.UtcNow.ToUnixTimeMilliseconds())); command.ExecuteNonQuery();
+        await using var c = await dataSource.OpenConnectionAsync(ct); await using var tx = await c.BeginTransactionAsync(ct);
+        await Enroll(c, userId, ct, tx);
+        await using var command = Command(c, "INSERT INTO notices(user_id,title,text,link,created_at) VALUES(@user,@title,@text,@link,@now)", tx,
+            ("user", userId), ("title", title), ("text", text), ("link", link), ("now", DateTimeOffset.UtcNow));
+        await command.ExecuteNonQueryAsync(ct); await tx.CommitAsync(ct);
+    }
+    public async Task CheckAsync(CancellationToken ct = default)
+    {
+        await using var c = await dataSource.OpenConnectionAsync(ct);
+        await using var command = Command(c, "SELECT (SELECT COUNT(*) FROM users WHERE false), (SELECT COUNT(*) FROM messages WHERE false), (SELECT COUNT(*) FROM notices WHERE false)");
+        await command.ExecuteNonQueryAsync(ct);
     }
 }

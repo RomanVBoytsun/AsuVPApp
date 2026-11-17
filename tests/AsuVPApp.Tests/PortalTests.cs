@@ -19,6 +19,43 @@ namespace AsuVPApp.Tests;
 
 public class PortalTests
 {
+    [Fact]
+    public async Task ReadinessReportsThePostgresChatCheck()
+    {
+        using var factory = new PortalFactory(); using var client = factory.Client();
+        using var response = await client.GetAsync("/health/ready");
+        Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+        var body = await response.Content.ReadFromJsonAsync<JsonElement>();
+        Assert.Equal("Healthy", body.GetProperty("checks").GetProperty("Chat_DB").GetString());
+    }
+    [Fact]
+    public async Task ConcurrentRetriesCreateOnlyOneMessageAndOneNotice()
+    {
+        using var database = new PostgresTestDatabase();
+        var store = new PortalStore(database.DataSource);
+        await store.EnrollAsync("alice"); await store.EnrollAsync("bob");
+        var id = Guid.NewGuid().ToString();
+        var results = await Task.WhenAll(Enumerable.Range(0, 8).Select(_ => store.SendAsync(id, "alice", "Алиса", "Одно сообщение")));
+        Assert.Single(results, result => result.Created);
+        Assert.Single(results.Select(result => result.Message.Sequence).Distinct());
+        Assert.Single(await store.MessagesAsync());
+        var snapshot = await store.SnapshotAsync("bob");
+        Assert.Equal(1, snapshot.UnreadChat); Assert.Equal(1, snapshot.UnreadNotifications);
+        Assert.Single(snapshot.Notices);
+    }
+
+    [Fact]
+    public async Task ReadMarkerCannotSkipFutureMessagesOrMoveBackwards()
+    {
+        using var database = new PostgresTestDatabase();
+        var store = new PortalStore(database.DataSource);
+        await store.EnrollAsync("bob");
+        await store.SendAsync(Guid.NewGuid().ToString(), "alice", "Alice", "First");
+        await store.ReadChatAsync("bob", long.MaxValue);
+        await store.ReadChatAsync("bob", 0);
+        await store.SendAsync(Guid.NewGuid().ToString(), "alice", "Alice", "Second");
+        Assert.Equal(1, (await store.SnapshotAsync("bob")).UnreadChat);
+    }
     [Theory]
     [InlineData("/bff/portal/chat")]
     [InlineData("/bff/portal/snapshot")]
@@ -35,7 +72,7 @@ public class PortalTests
         using var factory = new PortalFactory(); using var client = factory.Client("alice");
         using var response = await client.PostAsJsonAsync("/bff/portal/chat", new { id = Guid.NewGuid(), text = "test" });
         Assert.Equal(HttpStatusCode.BadRequest, response.StatusCode);
-        Assert.Empty(factory.Store.Messages());
+        Assert.Empty(await factory.Store.MessagesAsync());
     }
     [Fact]
     public async Task ChatIsSharedAndRetriesDoNotDuplicateMessagesOrNotices()
@@ -54,7 +91,7 @@ public class PortalTests
         var state = await bob.GetFromJsonAsync<JsonElement>("/bff/portal/snapshot");
         Assert.Equal(1, state.GetProperty("unreadChat").GetInt64());
         Assert.Equal(1, state.GetProperty("unreadNotifications").GetInt64());
-        Assert.Single(new PortalStore(factory.Directory).Messages());
+        Assert.Single(await new PortalStore(factory.Database.DataSource).MessagesAsync());
         await bob.PostAsJsonAsync("/bff/portal/chat/read", new { through = messages[0].GetProperty("sequence").GetInt64() });
         state = await bob.GetFromJsonAsync<JsonElement>("/bff/portal/snapshot");
         Assert.Equal(0, state.GetProperty("unreadChat").GetInt64());
@@ -66,7 +103,7 @@ public class PortalTests
     {
         using var factory = new PortalFactory(); using var alice = factory.Client("alice"); using var bob = factory.Client("bob");
         await Csrf(alice); await Csrf(bob);
-        factory.Store.Notify("bob", "Личное уведомление", "Только для Bob", "/telemetry");
+        await factory.Store.NotifyAsync("bob", "Личное уведомление", "Только для Bob", "/telemetry");
         var a = await alice.GetFromJsonAsync<JsonElement>("/bff/portal/snapshot");
         Assert.Empty(a.GetProperty("notices").EnumerateArray());
         var b = await bob.GetFromJsonAsync<JsonElement>("/bff/portal/snapshot");
@@ -103,7 +140,12 @@ public class PortalTests
     }
     private sealed class PortalFactory : WebApplicationFactory<Program>
     {
-        public string Directory { get; } = System.IO.Directory.CreateTempSubdirectory("asuvp-portal-tests-").FullName;
+        public PostgresTestDatabase Database { get; } = new();
+        protected override void Dispose(bool disposing)
+        {
+            base.Dispose(disposing);
+            if (disposing) Database.Dispose();
+        }
         public PortalStore Store => Services.GetRequiredService<PortalStore>();
         public HttpClient Client(string? user = null)
         {
@@ -116,7 +158,7 @@ public class PortalTests
             builder.UseEnvironment("Testing"); builder.ConfigureLogging(logging => logging.ClearProviders());
             builder.ConfigureServices(services =>
             {
-                services.AddSingleton(new PortalStore(Directory));
+                services.AddSingleton(new PortalStore(Database.DataSource));
                 services.AddAuthentication(o => { o.DefaultAuthenticateScheme = "PortalTest"; o.DefaultChallengeScheme = "PortalTest"; })
                     .AddScheme<AuthenticationSchemeOptions, UserHandler>("PortalTest", _ => { });
                 services.PostConfigure<OpenIdConnectOptions>(OpenIdConnectDefaults.AuthenticationScheme, o =>

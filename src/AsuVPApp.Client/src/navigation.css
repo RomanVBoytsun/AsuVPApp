@@ -20,5 +20,10 @@
 .contracts-table td:nth-child(11) { min-width: 220px; white-space: normal; overflow-wrap: anywhere; }
 .contracts-register .table-caption { flex-wrap: wrap; gap: 12px; }
 
-.main.main-business-cards { padding-top: 16px; }
-.main-business-cards .cp-inline { border-radius: 0; }
+.main.main-business-cards { padding-top: 16px; padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px)); }
+.main-business-cards .cp-inline { border-radius: 12px; }
+.main-business-cards .cp-inline > footer { border-radius: 0 0 12px 12px; }
+
+.app-shell > .main {
+  padding-bottom: calc(24px + env(safe-area-inset-bottom, 0px));
+}

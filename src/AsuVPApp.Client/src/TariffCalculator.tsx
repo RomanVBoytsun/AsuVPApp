@@ -29,7 +29,7 @@ function Agreements({ row }: { row: Calculation }) {
   </div>;
 }
 
-export default function TariffCalculator() {
+export default function TariffCalculator({ companyId }: { companyId?: string } = {}) {
   const [query, setQuery] = useState('');
   const [search, setSearch] = useState('');
   const [sort, setSort] = useState('newest');
@@ -51,6 +51,7 @@ export default function TariffCalculator() {
     const controller = new AbortController();
     started.current = performance.now(); setLoading(true); setError(''); setStatistics(null);
     const params = new URLSearchParams({ page: String(page), pageSize: '20', search, sort });
+    if (companyId) params.set('companyId', companyId);
     if (period.from) params.set('from', period.from);
     if (period.to) params.set('to', period.to);
     if (period.stationFrom) params.set('stationFrom', period.stationFrom);
@@ -70,7 +71,7 @@ export default function TariffCalculator() {
     }).catch(reason => { if (!controller.signal.aborted) { setError(reason.message); started.current = null; } })
       .finally(() => { if (!controller.signal.aborted) setLoading(false); });
     return () => { controller.abort(); started.current = null; };
-  }, [page, search, sort, period, revision]);
+  }, [page, search, sort, period, revision, companyId]);
   useEffect(() => {
     if (loading || started.current === null) return;
     const start = started.current;
@@ -89,7 +90,7 @@ export default function TariffCalculator() {
   };
   const pages = Math.max(1, Math.ceil((data?.totalCount || 0) / 20));
   const activeCount = Object.entries(period).filter(([key, value]) => key === 'agreementStatus' ? value !== 'all' : !!value).length;
-  return <section className="card contract-section"><div className="contracts-register contracts-cards-view tariff-register">
+  return <section className={companyId ? 'cp-contracts cp-rate-requests' : 'card contract-section'}><div className={'contracts-register tariff-register' + (companyId ? '' : ' contracts-cards-view')}>
     <div className="contracts-toolbar">
       <button type="button" className="contracts-tool-button" onClick={() => window.alert('Будет сделано позже')}><Plus size={15}/><span>Добавить</span></button>
       <button className="contracts-tool-button" disabled={loading} onClick={() => setRevision(n => n + 1)}><RefreshCw size={15} className={loading ? 'spin' : ''}/><span>Обновить</span></button>

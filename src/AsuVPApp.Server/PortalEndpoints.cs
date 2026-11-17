@@ -18,39 +18,38 @@ public static class PortalEndpoints
             }
             return await next(context);
         });
-        group.MapGet("/snapshot", (HttpContext context, PortalStore store, IConfiguration config) =>
+        group.MapGet("/snapshot", async (HttpContext context, PortalStore store, IConfiguration config) =>
         {
-            var result = store.Snapshot(context.User.FindFirstValue("sub")!);
+            var result = await store.SnapshotAsync(context.User.FindFirstValue("sub")!, context.RequestAborted);
             return Results.Ok(new { result.Notices, result.UnreadChat, result.UnreadNotifications, feedbackEmail = config["Feedback:Email"] ?? "" });
         });
-        group.MapGet("/chat", (HttpContext context, PortalStore store) =>
+        group.MapGet("/chat", async (HttpContext context, PortalStore store) =>
         {
-            store.Enroll(context.User.FindFirstValue("sub")!);
-            return Results.Ok(store.Messages());
+            await store.EnrollAsync(context.User.FindFirstValue("sub")!, context.RequestAborted);
+            return Results.Ok(await store.MessagesAsync(context.RequestAborted));
         });
-        group.MapPost("/chat", (ChatDraft draft, HttpContext context, PortalStore store) =>
+        group.MapPost("/chat", async (ChatDraft draft, HttpContext context, PortalStore store) =>
         {
             var text = draft.Text?.Trim();
             if (draft.Id == Guid.Empty || string.IsNullOrWhiteSpace(text) || text.Length > 2000) return Results.BadRequest(new { error = "Сообщение должно содержать от 1 до 2000 символов." });
             var user = context.User.FindFirstValue("sub")!;
             var name = context.User.FindFirstValue("name") ?? context.User.Identity?.Name ?? "Пользователь";
-            store.Enroll(user);
             try
             {
-                var result = store.Send(draft.Id.ToString(), user, name, text);
+                var result = await store.SendAsync(draft.Id.ToString(), user, name, text, context.RequestAborted);
                 return Results.Json(result.Message, statusCode: result.Created ? 201 : 200);
             }
             catch (InvalidOperationException) { return Results.Conflict(new { error = "Идентификатор сообщения уже использован." }); }
         }).RequireRateLimiting("portal-write");
-        group.MapPost("/chat/read", (ReadThrough request, HttpContext context, PortalStore store) =>
+        group.MapPost("/chat/read", async (ReadThrough request, HttpContext context, PortalStore store) =>
         {
-            store.ReadChat(context.User.FindFirstValue("sub")!, request.Through);
+            await store.ReadChatAsync(context.User.FindFirstValue("sub")!, request.Through, context.RequestAborted);
             return Results.Ok(new { success = true });
         });
-        group.MapPost("/notifications/{id:long}/read", (long id, HttpContext context, PortalStore store) =>
+        group.MapPost("/notifications/{id:long}/read", async (long id, HttpContext context, PortalStore store) =>
         {
             if (id < 0) return Results.BadRequest();
-            store.ReadNotice(context.User.FindFirstValue("sub")!, id);
+            await store.ReadNoticeAsync(context.User.FindFirstValue("sub")!, id, context.RequestAborted);
             return Results.Ok(new { success = true });
         });
     }

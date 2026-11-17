@@ -1,0 +1,30 @@
+/* Composite fields have one focus ring around the complete control. */
+:is(.contracts-search, .search, .cf-search, .global-search-input, .contracts-sort, .cs-date-input):focus-within {
+  outline: 2px solid #1b9fd8;
+  outline-offset: 2px;
+}
+
+:is(.contracts-search, .search, .cf-search, .global-search-input, .contracts-sort, .cs-date-input)
+  :is(input, select, button):focus-visible {
+  outline: none;
+  box-shadow: none;
+}
+
+.contracts-search .contracts-search-clear:focus-visible {
+  color: #168fcb;
+  background: #edf9ff;
+}
+
+.cs-date-input {
+  border-radius: 8px;
+}
+
+.cs-date-input .cs-date-picker:focus-within {
+  outline: none;
+}
+
+/* Keep the full ring visible inside the search dialog's clipped container. */
+.global-search-input:focus-within {
+  outline-offset: -3px;
+  border-radius: 7px;
+}

@@ -3,13 +3,55 @@
     <TargetFramework>net10.0</TargetFramework>
     <Nullable>enable</Nullable>
     <ImplicitUsings>enable</ImplicitUsings>
+    <DisableFastUpToDateCheck>true</DisableFastUpToDateCheck>
+    <IncludeSourceRevisionInInformationalVersion>false</IncludeSourceRevisionInInformationalVersion>
   </PropertyGroup>
   <ItemGroup>
     <PackageReference Include="Microsoft.AspNetCore.Authentication.OpenIdConnect" Version="10.0.15" />
-    <PackageReference Include="Microsoft.Data.Sqlite" Version="10.0.15" />
+    <PackageReference Include="Npgsql" Version="8.0.6" />
   </ItemGroup>
   <ItemGroup>
     <Content Update="appsettings.Local.json" CopyToPublishDirectory="Never" />
     <Content Remove="App_Data/**" />
   </ItemGroup>
+  <UsingTask TaskName="IncrementPortalBuildNumber" TaskFactory="RoslynCodeTaskFactory" AssemblyFile="$(MSBuildToolsPath)/Microsoft.Build.Tasks.Core.dll">
+    <ParameterGroup>
+      <CounterFile ParameterType="System.String" Required="true" />
+      <BuildNumber ParameterType="System.Int64" Output="true" />
+    </ParameterGroup>
+    <Task>
+      <Using Namespace="System.IO" />
+      <Using Namespace="System.Globalization" />
+      <Using Namespace="System.Threading" />
+      <Code Type="Fragment" Language="cs"><![CDATA[
+        FileStream counter = null;
+        for (int attempt = 0; counter == null; attempt++)
+        {
+            try { counter = new FileStream(CounterFile, FileMode.OpenOrCreate, FileAccess.ReadWrite, FileShare.None); }
+            catch (IOException) when (attempt < 100) { Thread.Sleep(50); }
+        }
+        using (counter)
+        using (var reader = new StreamReader(counter))
+        {
+            var value = reader.ReadToEnd();
+            BuildNumber = value.Length == 0 ? 1 : checked(long.Parse(value, CultureInfo.InvariantCulture) + 1);
+            counter.Position = 0;
+            using (var writer = new StreamWriter(counter))
+            {
+                writer.Write(BuildNumber.ToString(CultureInfo.InvariantCulture));
+                writer.Flush();
+                counter.SetLength(counter.Position);
+            }
+        }
+      ]]></Code>
+    </Task>
+  </UsingTask>
+  <Target Name="SetPortalBuildVersion" BeforeTargets="GetAssemblyVersion" Condition="'$(DesignTimeBuild)' != 'true'">
+    <IncrementPortalBuildNumber CounterFile="$(MSBuildProjectDirectory)/.build-number">
+      <Output TaskParameter="BuildNumber" PropertyName="PortalBuildNumber" />
+    </IncrementPortalBuildNumber>
+    <PropertyGroup>
+      <InformationalVersion>$(Version).$(PortalBuildNumber)</InformationalVersion>
+    </PropertyGroup>
+  </Target>
 </Project>

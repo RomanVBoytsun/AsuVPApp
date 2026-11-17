@@ -8,6 +8,7 @@ const rows = Array.from({ length: 23 }, (_, i) => ({
   id: 'id-' + i, number: 'Д-' + (i + 1), date: `2026-10-${String(i + 1).padStart(2, '0')}T00:00:00`,
   name: 'Договор организации перевозок № Д-' + (i + 1), customer: 'ООО «Заказчик ' + (i + 1) + '»',
   customerInn: '1234567890', customerOkpo: '12345678', performer: 'ООО «Русагротранс»',
+  customerId:'11111111-1111-1111-1111-111111111111',performerId:'22222222-2222-2222-2222-222222222222',
   performerInn: '9876543210', performerOkpo: '87654321', isActive: i % 2 === 0,
   template: 'Договор транспортно-экспедиционного обслуживания', type: 'client',
   dateBeg: '2026-01-' + String(i % 3 + 1).padStart(2, '0') + 'T00:00:00', dateEnd: i === 22 ? null : '2026-12-31T00:00:00', dateStop: null,
@@ -16,6 +17,7 @@ const agreementResponse = ({ number, date, name, customer, performer, ...rest })
   agreementNumber: number, agreementDate: date, agreementName: name, customerName: customer, performerName: performer });
 page.on('pageerror', error => console.log('PAGE ERROR:',error.message));
 let fail = false;
+let missingFinance = false;
 let contractRequests = 0;
 try {
   await page.route('https://localhost:8444/**', async route => {
@@ -25,6 +27,7 @@ try {
     if (url.pathname === '/bff/health') return route.fulfill({ json: { status: 'Healthy', checks: {} } });
     if (url.pathname === '/bff/portal/snapshot') return route.fulfill({ json: { notices: [], unreadChat: 0, unreadNotifications: 0, feedbackEmail: '' } });
     if (url.pathname === '/bff/agreements') { contractRequests++; return fail ? route.fulfill({ status: 503 }) : route.fulfill({ headers: { 'Server-Timing': 'db;dur=12.50' }, json: (url.searchParams.get('type') === 'partner' ? [{ ...rows[0], type: 'partner' }] : rows).map(agreementResponse) }); }
+    if(url.pathname==='/bff/agreements/operational-balances')return route.fulfill({json:url.searchParams.get('ids').split(',').map(id=>missingFinance?{agreementId:id}:{agreementId:id,asOf:'2026-11-17',balance:id==='id-21'?100000:-76543.21,debtSince:id==='id-21'?null:'2026-10-15',accrued:450000,paid:400000})});
     if (url.pathname.startsWith('/bff/')) return route.fulfill({ json: [] });
     const file = url.pathname.startsWith('/assets/') ? path.join(root, url.pathname) : path.join(root, 'index.html');
     return route.fulfill({ body: await readFile(file), contentType: file.endsWith('.js') ? 'text/javascript' : file.endsWith('.css') ? 'text/css' : 'text/html' });
@@ -110,9 +113,20 @@ try {
   await expect(view).toBeVisible();
   await expect(view).toContainText('Договор организации перевозок № Д-23');
   await expect(view.getByRole('region', { name: 'Заказчик', exact: true })).toContainText('1234567890');
+  await page.context().route('**/settlements/counterparties?counterpartyId=*',route=>route.fulfill({contentType:'text/html',body:'<title>Counterparty navigation fixture</title>'}));
+  for(const [name,id] of [['Заказчик','11111111-1111-1111-1111-111111111111'],['Исполнитель','22222222-2222-2222-2222-222222222222']]){
+    const link=view.getByRole('region',{name,exact:true}).getByRole('link');
+    await expect(link).toHaveAttribute('href','/settlements/counterparties?counterpartyId='+id);
+    await expect(link).toHaveAttribute('target','_blank');
+    const [popup]=await Promise.all([page.waitForEvent('popup'),link.click()]);
+    await expect(popup).toHaveURL('https://localhost:8444/settlements/counterparties?counterpartyId='+id);
+    expect(await popup.evaluate(()=>window.opener)).toBeNull();
+    await popup.close();
+    await expect(view).toBeVisible();
+  }
   await expect(view.getByRole('region', { name: 'Исполнитель', exact: true })).toContainText('9876543210');
   await expect(view).toContainText('Бессрочно');
-  await expect(view).toContainText(/-50\s*000,00/);
+  await expect(view).toContainText(/-76\s*543,21/);
   await page.screenshot({path:'../../artifacts/contract-view-desktop.png'});
   await page.keyboard.press('Escape');
   await expect(view).toHaveCount(0);
@@ -130,16 +144,16 @@ try {
   await expect(page.locator('.contract-details')).toContainText('1234567890');
   await expect(page.locator('.contract-card').first()).toContainText('Бессрочно');
   const firstCard = page.locator('.contract-card').first();
-  await expect(firstCard.locator('.contract-balance')).toContainText(/-50\s*000,00/);
+  await expect(firstCard.locator('.contract-balance')).toContainText(/-76\s*543,21/);
   await firstCard.locator('.contract-balance').hover();
   await expect(firstCard.getByRole('tooltip')).toBeVisible();
   await expect(firstCard.locator('.contract-balance')).toHaveClass(/negative/);
-  await expect(firstCard.locator('.contract-debt')).toContainText('с 01.11.2026');
+  await expect(firstCard.locator('.contract-debt')).toContainText('с 15.10.2026');
   const negativeCard = page.locator('.contract-card').filter({has: page.getByRole('heading',{name:'Договор организации перевозок № Д-21',exact:true})});
   await expect(negativeCard.locator('.contract-balance')).toHaveClass(/negative/);
-  await expect(negativeCard.locator('.contract-balance')).toContainText(/-50\s*000,00/);
+  await expect(negativeCard.locator('.contract-balance')).toContainText(/-76\s*543,21/);
   await expect(negativeCard.locator('.contract-debt-value')).toHaveClass(/negative/);
-  await expect(negativeCard.locator('.contract-debt-value')).toContainText('с 01.11.2026');
+  await expect(negativeCard.locator('.contract-debt-value')).toContainText('с 15.10.2026');
   const zeroCard = page.locator('.contract-card').filter({has: page.getByRole('heading',{name:'Договор организации перевозок № Д-22',exact:true})});
   await expect(zeroCard.locator('.contract-balance')).toContainText(/\+100\s*000,00/);
   await expect(zeroCard.locator('.contract-debt')).toContainText('Отсутствует');
@@ -193,5 +207,10 @@ try {
   fail = false;
   await page.getByRole('button', { name: 'Повторить', exact: true }).click();
   await expect(page.locator('.contract-card')).toHaveCount(1);
-  console.log('Contracts cards OK: details, dates, search, sorting, status, pagination, type tabs, error/retry, mobile.');
+  missingFinance=true;
+  await Promise.all([page.waitForResponse(response=>response.url().includes('/bff/agreements/operational-balances')),page.getByRole('button',{name:'Обновить',exact:true}).click()]);
+  await expect(page.locator('.contract-balance')).toContainText('+0,00 ₽');
+  await expect(page.locator('.contract-balance')).toHaveClass(/positive/);
+  await expect(page.locator('.contract-debt-value')).toContainText('Отсутствует');
+  console.log('Contracts cards OK: details, dates, search, sorting, status, pagination, type tabs, error/retry, mobile, absent financial values.');
 } finally { await browser.close(); }

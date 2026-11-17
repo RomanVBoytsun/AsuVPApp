@@ -103,6 +103,8 @@
 
 .contract-view-dialog.cp-inline { display: block; width: 100%; max-height: none; margin: 0; overflow: visible; box-shadow: none; }
 .cp-inline > footer { position: static; }
+.cp-inline > .cv-header { flex-wrap: wrap; }
+.cp-inline .cp-close-tab { flex-shrink: 0; margin-left: auto; }
 
 .cp-view-tabs { display: flex; flex-wrap: wrap; gap: 0; padding: 0 26px; border-bottom: 1px solid #e6edf0; background: #fff; }
 .cp-view-tabs .cp-view-tab { display: inline-flex; align-items: center; padding: 15px 16px; border: 0; border-bottom: 2px solid transparent; background: transparent; color: #8d9ba5; font: 12px Arial,sans-serif; white-space: nowrap; }
