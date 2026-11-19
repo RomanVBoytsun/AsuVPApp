@@ -4,6 +4,19 @@ public static class ContractEndpoints
 {
     public static void MapContractEndpoints(this WebApplication app)
     {
+        app.MapGet("/bff/countries", (HttpContext context, IHttpClientFactory clients) =>
+            ApiProxy.SendAsync(context, clients, HttpMethod.Get, "/api/v1/countries")).RequireAuthorization();
+        app.MapGet("/bff/stations", (HttpContext context, IHttpClientFactory clients) =>
+            ApiProxy.SendAsync(context, clients, HttpMethod.Get, "/api/v1/stations")).RequireAuthorization();
+        app.MapGet("/bff/etsng", (HttpContext context, IHttpClientFactory clients) =>
+            ApiProxy.SendAsync(context, clients, HttpMethod.Get, "/api/v1/etsng")).RequireAuthorization();
+        app.MapGet("/bff/gng", (string? etsngPrefix, HttpContext context, IHttpClientFactory clients) =>
+            ApiProxy.SendAsync(context, clients, HttpMethod.Get,
+                "/api/v1/gng?etsngPrefix=" + Uri.EscapeDataString(etsngPrefix ?? ""))).RequireAuthorization();
+        app.MapGet("/bff/car-kinds", (HttpContext context, IHttpClientFactory clients) =>
+            ApiProxy.SendAsync(context, clients, HttpMethod.Get, "/api/v1/car-kinds")).RequireAuthorization();
+        app.MapGet("/bff/shipment-types", (HttpContext context, IHttpClientFactory clients) =>
+            ApiProxy.SendAsync(context, clients, HttpMethod.Get, "/api/v1/shipment-types")).RequireAuthorization();
         app.MapGet("/bff/settlements/monthly-balances",(Guid companyId,Guid? contractId,string? type,HttpContext context,IHttpClientFactory clients)=>
             ApiProxy.SendAsync(context,clients,HttpMethod.Get,$"/api/v1/settlements/monthly-balances?companyId={companyId:D}"+
                 (contractId.HasValue?$"&contractId={contractId.Value:D}":"")+(type is not null?"&type="+Uri.EscapeDataString(type):""),TimeSpan.FromSeconds(100))).RequireAuthorization();

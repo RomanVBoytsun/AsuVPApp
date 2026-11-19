@@ -18,6 +18,9 @@ builder.Configuration.AddJsonFile("appsettings.Local.json", optional: true, relo
 builder.Services.AddMemoryCache();
 
 builder.Services.AddSingleton<SessionStore>();
+builder.Services.AddSingleton<KeycloakTokenRefresh>();
+builder.Services.AddHttpClient("keycloak-refresh").ConfigurePrimaryHttpMessageHandler(() =>
+    new HttpClientHandler { AllowAutoRedirect = false, UseCookies = false });
 
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(
     builder.Configuration.GetConnectionString("Chat") ?? throw new InvalidOperationException("ConnectionStrings:Chat is required.")));
@@ -50,17 +53,6 @@ builder.Services.AddAuthentication(o =>
     o.ExpireTimeSpan = TimeSpan.FromHours(8);
     o.Events.OnRedirectToLogin = context => { context.Response.StatusCode = 401; return Task.CompletedTask; };
     o.Events.OnRedirectToAccessDenied = context => { context.Response.StatusCode = 403; return Task.CompletedTask; };
-    o.Events.OnValidatePrincipal = async context =>
-    {
-        // Renew through Keycloak SSO when the access token expires; never forward an expired JWT.
-        var expiry = context.Properties.GetTokenValue("expires_at");
-        if (!DateTimeOffset.TryParse(expiry, CultureInfo.InvariantCulture, DateTimeStyles.RoundtripKind, out var expires)
-            || expires <= DateTimeOffset.UtcNow.AddSeconds(15))
-        {
-            context.RejectPrincipal();
-            await context.HttpContext.SignOutAsync(CookieAuthenticationDefaults.AuthenticationScheme);
-        }
-    };
 })
 .AddOpenIdConnect(o =>
 {
@@ -167,7 +159,7 @@ app.MapGet("/auth/login", (string? returnUrl) =>
 var applicationVersion = typeof(Program).Assembly
     .GetCustomAttributes(typeof(System.Reflection.AssemblyInformationalVersionAttribute), false)
     .OfType<System.Reflection.AssemblyInformationalVersionAttribute>().Single().InformationalVersion;
-app.MapGet("/auth/session", (HttpContext context, IAntiforgery antiforgery) =>
+app.MapGet("/auth/session", async (HttpContext context, IAntiforgery antiforgery) =>
 {
     if (context.User.Identity?.IsAuthenticated != true)
         return Results.Json(new { authenticated = false });
@@ -180,9 +172,25 @@ app.MapGet("/auth/session", (HttpContext context, IAntiforgery antiforgery) =>
         username = context.User.FindFirst("preferred_username")?.Value,
         roles = context.User.FindAll("role").Select(x => x.Value).Distinct(),
         csrfToken = tokens.RequestToken,
+        accessTokenExpiresAt = SessionStore.AccessTokenExpiry((await context.AuthenticateAsync()).Properties),
         applicationVersion
     });
 });
+app.MapPost("/auth/activity", async (HttpContext context, IAntiforgery antiforgery, SessionStore sessions, KeycloakTokenRefresh refresh) =>
+{
+    try { await antiforgery.ValidateRequestAsync(context); }
+    catch (AntiforgeryValidationException) { return Results.BadRequest(); }
+    try
+    {
+        var expires = await sessions.RefreshAsync(context, refresh);
+        return expires is null ? Results.Unauthorized() : Results.Json(new { accessTokenExpiresAt = expires });
+    }
+    catch (Exception ex) when (ex is HttpRequestException or JsonException or InvalidOperationException
+        || (ex is OperationCanceledException && !context.RequestAborted.IsCancellationRequested))
+    {
+        return Results.Problem("Не удалось обновить сессию Keycloak.", statusCode: 503);
+    }
+}).RequireAuthorization();
 app.MapGet("/auth/change-password", () =>
 {
     var properties = new AuthenticationProperties { RedirectUri = "/access" };
@@ -233,7 +241,7 @@ app.Run();
 
 static async Task<IResult> Proxy(HttpContext context, IHttpClientFactory clients, HttpMethod method, string path)
 {
-    var accessToken = await context.GetTokenAsync("access_token");
+    var accessToken = await SessionStore.ReadAccessTokenAsync(context);
     if (string.IsNullOrEmpty(accessToken)) return Results.Unauthorized();
     using var request = new HttpRequestMessage(method, path);
     request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", accessToken);

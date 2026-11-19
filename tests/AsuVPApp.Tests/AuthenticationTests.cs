@@ -4,7 +4,9 @@ using System.Security.Claims;
 using System.Text.Encodings.Web;
 using System.Text.Json;
 using Microsoft.AspNetCore.Authentication;
+using Microsoft.AspNetCore.Authentication.Cookies;
 using Microsoft.AspNetCore.Authentication.OpenIdConnect;
+using Microsoft.AspNetCore.DataProtection;
 using Microsoft.AspNetCore.Hosting;
 using Microsoft.AspNetCore.Mvc.Testing;
 using Microsoft.Extensions.DependencyInjection;
@@ -13,6 +15,7 @@ using Microsoft.Extensions.Logging;
 using Microsoft.Extensions.Options;
 using Microsoft.IdentityModel.Protocols;
 using Microsoft.IdentityModel.Protocols.OpenIdConnect;
+using AsuVPApp.Server;
 using Xunit;
 
 namespace AsuVPApp.Tests;
@@ -44,6 +47,7 @@ public class AuthenticationTests
     [InlineData("GET", "/bff/admin/access/")]
     [InlineData("POST", "/bff/admin/access/u1")]
     [InlineData("POST", "/auth/logout")]
+    [InlineData("POST", "/auth/activity")]
     public async Task AnonymousBffCalls_Return401WithoutRedirect(string method, string path)
     {
         using var factory = Factory();
@@ -66,6 +70,63 @@ public class AuthenticationTests
         Assert.Equal("Тестовый пользователь", session.GetProperty("name").GetString());
         Assert.NotEmpty(session.GetProperty("csrfToken").GetString()!);
         Assert.DoesNotContain("server-only-token", session.ToString());
+    }
+
+    [Fact]
+    public async Task ExpiredAccessTokenRefreshesOnlyOnActivityAndKeepsTheSameSession()
+    {
+        using var factory = Factory();
+        var refreshCalls = 0;
+        using var configured = factory.WithWebHostBuilder(builder => builder.ConfigureServices(services =>
+        {
+            services.AddDataProtection().UseEphemeralDataProtectionProvider();
+            services.PostConfigure<AuthenticationOptions>(options =>
+                options.DefaultAuthenticateScheme = CookieAuthenticationDefaults.AuthenticationScheme);
+            services.AddHttpClient("keycloak-refresh").ConfigurePrimaryHttpMessageHandler(() =>
+                new RefreshTransport(() => Interlocked.Increment(ref refreshCalls)));
+            services.AddHttpClient("api").ConfigurePrimaryHttpMessageHandler(() =>
+                new ApiTransport(null, "renewed-access-token"));
+        }));
+        using var client = Client(configured);
+        var scheme = CookieAuthenticationDefaults.AuthenticationScheme;
+        var properties = new AuthenticationProperties { ExpiresUtc = DateTimeOffset.UtcNow.AddHours(8) };
+        properties.StoreTokens([
+            new() { Name = "access_token", Value = "expired-access-token" },
+            new() { Name = "refresh_token", Value = "server-only-refresh-token" },
+            new() { Name = "expires_at", Value = DateTimeOffset.UtcNow.AddMinutes(-1).ToString("o") },
+        ]);
+        var key = await configured.Services.GetRequiredService<SessionStore>().StoreAsync(new AuthenticationTicket(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim("sub", "activity-user")], scheme)), properties, scheme));
+        var options = configured.Services.GetRequiredService<IOptionsMonitor<CookieAuthenticationOptions>>().Get(scheme);
+        var cookie = options.TicketDataFormat.Protect(new AuthenticationTicket(
+            new ClaimsPrincipal(new ClaimsIdentity([new Claim("Microsoft.AspNetCore.Authentication.Cookies-SessionId", key)], scheme)),
+            null, scheme));
+        client.DefaultRequestHeaders.Add("Cookie", options.Cookie.Name + "=" + cookie);
+
+        using var idleRequest = await client.GetAsync("/bff/access/me");
+        Assert.Equal(HttpStatusCode.Unauthorized, idleRequest.StatusCode);
+        Assert.Equal(0, refreshCalls);
+        var session = await client.GetFromJsonAsync<JsonElement>("/auth/session");
+        Assert.True(session.GetProperty("authenticated").GetBoolean());
+        using var denied = await client.PostAsync("/auth/activity", null);
+        Assert.Equal(HttpStatusCode.BadRequest, denied.StatusCode);
+        client.DefaultRequestHeaders.Add("X-CSRF-TOKEN", session.GetProperty("csrfToken").GetString());
+
+        var requests = await Task.WhenAll(client.PostAsync("/auth/activity", null), client.PostAsync("/auth/activity", null));
+        foreach (var response in requests)
+        {
+            using (response)
+            {
+                Assert.Equal(HttpStatusCode.OK, response.StatusCode);
+                var body = await response.Content.ReadAsStringAsync();
+                Assert.DoesNotContain("renewed-access-token", body);
+                Assert.DoesNotContain("rotated-refresh-token", body);
+            }
+        }
+        Assert.Equal(1, refreshCalls);
+        using var resumed = await client.GetAsync("/bff/access/me");
+        Assert.Equal(HttpStatusCode.OK, resumed.StatusCode);
+        Assert.Equal(1, refreshCalls);
     }
 
     [Fact]
@@ -177,15 +238,30 @@ public class AuthenticationTests
             });
         });
 
-    private sealed class ApiTransport(HttpStatusCode? status) : HttpMessageHandler
+    private sealed class ApiTransport(HttpStatusCode? status, string expectedToken = "server-only-token") : HttpMessageHandler
     {
         protected override Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
         {
             Assert.Equal("Bearer", request.Headers.Authorization?.Scheme);
-            Assert.Equal("server-only-token", request.Headers.Authorization?.Parameter);
+            Assert.Equal(expectedToken, request.Headers.Authorization?.Parameter);
             return Task.FromResult(new HttpResponseMessage(status ?? (request.Method == HttpMethod.Post ? HttpStatusCode.Created : HttpStatusCode.OK))
             { Content = new StringContent(JsonSerializer.Serialize(new { path = request.RequestUri!.PathAndQuery }), System.Text.Encoding.UTF8, "application/json"),
                 Headers = { { "Server-Timing", "db;dur=12.50" } } });
+        }
+    }
+
+    private sealed class RefreshTransport(Action recordCall) : HttpMessageHandler
+    {
+        protected override async Task<HttpResponseMessage> SendAsync(HttpRequestMessage request, CancellationToken cancellationToken)
+        {
+            recordCall();
+            var form = await request.Content!.ReadAsStringAsync(cancellationToken);
+            Assert.Contains("grant_type=refresh_token", form);
+            Assert.Contains("refresh_token=server-only-refresh-token", form);
+            return new(HttpStatusCode.OK) { Content = JsonContent.Create(new
+            {
+                access_token = "renewed-access-token", refresh_token = "rotated-refresh-token", expires_in = 1800
+            }) };
         }
     }
 

@@ -1,12 +1,13 @@
 import { useCallback, useEffect, useRef, useState, type FormEvent } from 'react';
 import { Link, NavLink, useLocation } from 'react-router-dom';
 import { Activity, ArrowDownLeft, ArrowRight, ArrowUpRight, BarChart3, Check, ChevronDown, ChevronRight, CircleHelp, Clock3, Database, Download, ExternalLink, FileText, Gauge, LayoutDashboard, Layers3, LoaderCircle, LogOut, Menu, Plus, Radio, RefreshCw, Search, Server, Settings2, ShieldCheck, SlidersHorizontal, Users, Wifi, X, type LucideIcon } from 'lucide-react';
-import HeaderTools from './HeaderTools';
+import HeaderTools, { type RateNotice } from './HeaderTools';
 import Contracts from './Contracts';
-import TariffCalculator from './TariffCalculator';
+import TariffCalculator, { RateRequestSession, RateReviewPage } from './TariffCalculator';
 import Counterparties, { CounterpartyWindow } from './Counterparties';
 import AccessSettings, { type MyAccess } from './AccessSettings';
-import { ApiError, initials, login, request, summarize, type Health, type Reading, type Session } from './api';
+import ApproverSettings from './ApproverSettings';
+import { ApiError, initials, login, request, sessionFetch, summarize, watchSessionActivity, type Health, type Reading, type Session } from './api';
 
 const formatTime = (value?: string) => value ? new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : 'Нет данных';
 const number = (value: number) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 }).format(value);
@@ -33,13 +34,14 @@ const navigationMenus = [
       { path: '/settlements/contracts', title: 'Договоры', description: 'Реестр договоров с контрагентами', icon: FileText },
     ] },
     { title: 'Заказы', links: [
-      { path: '/settlements/tariff-calculator', title: 'Запрос тавки на перевозку', description: 'Расчёты стоимости перевозок', icon: Gauge },
+      { path: '/settlements/tariff-calculator', title: 'Запрос ставки на перевозку', description: 'Расчёты стоимости перевозок', icon: Gauge },
     ] },
   ] },
   { title: 'Система', groups: systemGroups },
   { title: 'Администрирование', groups: [
     { title: 'Настройка прав', links: [
       { path: '/administration/access', title: 'Настройка прав', description: 'Права пользователей на просмотр, редактирование и удаление', icon: ShieldCheck },
+      { path: '/administration/approvers', title: 'Согласующие расчётов', description: 'Назначение согласующих и утверждающего', icon: Users },
     ] },
   ] },
 ];
@@ -61,7 +63,7 @@ export default function App() {
   useEffect(() => { if (path !== '/auth-error') loadSession(); }, [loadSession, path === '/auth-error']);
   if (path === '/auth-error') return <div className="boot"><Brand /><ShieldCheck size={42} /><h1>Вход не завершён</h1><p>Keycloak не подтвердил вход. Попробуйте ещё раз или обратитесь к администратору.</p><a className="primary" href="/auth/login">Повторить вход <ArrowRight size={16}/></a></div>;
   if (!session) return <div className="boot"><Brand />{error ? <><h1>Нет соединения</h1><p role="alert">{error}</p><button className="primary" onClick={loadSession}>Повторить <RefreshCw size={16}/></button></> : <><LoaderCircle className="spin" size={32}/><h1>Подключаем рабочую область</h1><p>Проверяем защищённую сессию Keycloak…</p></>}</div>;
-  return <Workspace session={session}/>;
+  return <RateRequestSession.Provider value={session}><Workspace key={session.userId} session={session}/></RateRequestSession.Provider>;
 }
 
 function Brand() { return <Link className="brand" to="/" aria-label="АСУ ВП — главная"><span className="brand-mark" aria-hidden="true"><i/><i/><i/></span><span>АСУ<span className="brand-light"> ВП</span><small>ОНЛАЙН · РАБОЧЕЕ ПРОСТРАНСТВО</small></span></Link>; }
@@ -79,14 +81,18 @@ function Workspace({ session }: { session: Session }) {
   const [healthError, setHealthError] = useState('');
   const [query, setQuery] = useState('');
   const [access, setAccess] = useState<MyAccess | null>(null);
+  const [rateNotices, setRateNotices] = useState<RateNotice[]>([]);
   const [accessError, setAccessError] = useState('');
+  const [sessionStatus, setSessionStatus] = useState<'sign-in' | 'unavailable' | null>(null);
+  useEffect(() => watchSessionActivity(session, setSessionStatus), [session]);
   const loadAccess = useCallback(async () => {
     try { setAccess(await request<MyAccess>('/bff/access/me')); setAccessError(''); }
     catch { setAccessError('Не удалось проверить права доступа.'); }
   }, []);
   useEffect(() => { void loadAccess(); const timer = setInterval(() => { if (!document.hidden) void loadAccess(); }, 15000); return () => clearInterval(timer); }, [loadAccess]);
-  const canOpen = (path: string) => path === '/administration/access' ? access?.isAdministrator === true
-    : path === '/settlements/tariff-calculator' ? access?.permissions.precalculations?.view === true
+  const canCalculate = access?.permissions.precalculations?.view === true;
+  const canOpen = (path: string) => path.startsWith('/administration/') ? access?.isAdministrator === true
+    : path === '/settlements/tariff-calculator' ? canCalculate || rateNotices.length > 0
     : path === '/settlements/counterparties' ? access?.permissions.counterparties?.view === true
     : path === '/settlements/contracts' ? (access?.permissions['contracts.client']?.view || access?.permissions['contracts.partner']?.view) === true : true;
   const visibleMenus = navigationMenus.map(menu => ({ ...menu, groups: menu.groups.map(group => ({ ...group, links: group.links.filter(link => canOpen(link.path)) })).filter(group => group.links.length) })).filter(menu => menu.groups.length);
@@ -108,8 +114,7 @@ function Workspace({ session }: { session: Session }) {
     setLoading(true); setError(''); setHealthError('');
     await Promise.all([
       canRead ? request<Reading[]>('/bff/telemetry').then(setReadings).catch(e => setError(e.message)) : Promise.resolve(),
-      fetch('/bff/health', { credentials: 'same-origin' }).then(async response => {
-        if (response.status === 401) { login(); return; }
+      sessionFetch('/bff/health').then(async response => {
         if (response.status !== 200 && response.status !== 503) throw new Error();
         const body = await response.json() as Health;
         if (!body.checks) throw new Error();
@@ -151,10 +156,14 @@ function Workspace({ session }: { session: Session }) {
           </section>)}</div>
         </section>}
       </div>
-      <HeaderTools session={session} sections={visiblePages} onLogout={logout} mobile={mobile} onMobile={() => setMobile(!mobile)}/>
+      <HeaderTools session={session} sections={visiblePages} onLogout={logout} mobile={mobile} onMobile={() => setMobile(!mobile)} onRateNotices={setRateNotices}/>
     </div></header>
     {open !== null && <button className="menu-scrim" aria-label="Закрыть меню" onClick={() => setOpen(null)} tabIndex={-1}/>}
     <main className={'main' + (isCounterpartyView ? ' main-business-cards' : '')}>
+      {sessionStatus && <div className="notice error" role="alert">
+        <span>{sessionStatus === 'sign-in' ? 'Сессия Keycloak завершилась. Для продолжения войдите снова.' : 'Не удалось обновить сессию. Повторите действие.'}</span>
+        {sessionStatus === 'sign-in' && <button type="button" onClick={login}>Войти снова</button>}
+      </div>}
       {!isCounterpartyView && <div className="breadcrumb"><Link to="/">Рабочее пространство</Link><ChevronRight size={13}/><span>{current?.title ?? 'Страница не найдена'}</span><span className="breadcrumb-date">{new Intl.DateTimeFormat('ru-RU', { day: 'numeric', month: 'long', year: 'numeric' }).format(new Date())}</span></div>}
 
       {!isCounterpartyView && <section className="page-heading"><div><span className="eyebrow">АСУ ВП / ОПЕРАТИВНЫЙ КОНТРОЛЬ</span><h1>{current?.title ?? 'Страница не найдена'}</h1><p>{pathname === '/' ? 'Данные, приборы и состояние системы — в одном пространстве.' : current?.description}</p></div>{!restrictedPage && <div className="page-actions"><button className="secondary" disabled={loading} onClick={() => void refresh()}><RefreshCw size={16} className={loading ? 'spin' : ''}/>Обновить</button><Link className={'primary ' + (!canWrite ? 'subtle-primary' : '')} to="/telemetry/new"><Plus size={17}/>Передать показание</Link></div>}</section>}
@@ -171,11 +180,13 @@ function Workspace({ session }: { session: Session }) {
       {pathname === '/system' && <div className="two-column"><SystemCard health={health} error={healthError}/><section className="card information"><span className="menu-icon"><Server size={22}/></span><h2>Подключённый контур</h2><dl><dt>Система авторизации</dt><dd>Keycloak / asuvp</dd><dt>Сервер данных</dt><dd>AsuVPApi</dd><dt>Транспорт</dt><dd>HTTPS · серверная сессия</dd></dl><p>Проверка готовности отражает доступность PostgreSQL и Keycloak со стороны API.</p></section></div>}
       {pathname === '/access' && <section className="card access-page"><span className="avatar large">{initials(session.name)}</span><div><span className="eyebrow">ПРОФИЛЬ ПОЛЬЗОВАТЕЛЯ</span><h2>{session.name}</h2><p>{session.username}</p><a className="secondary password-button" href="/auth/change-password"><ShieldCheck size={16}/>Сменить пароль в Keycloak</a><h3>Назначенные роли</h3><div className="role-list">{session.roles.map(role => <span className="role" key={role}><ShieldCheck size={14}/>{role}</span>)}</div><div className="permission-list"><p><span className={canRead ? 'good' : 'muted'}>{canRead ? <Check size={17}/> : <X size={17}/>}</span>Чтение телеметрии</p><p><span className={canWrite ? 'good' : 'muted'}>{canWrite ? <Check size={17}/> : <X size={17}/>}</span>Передача показаний</p></div><button className="secondary" onClick={logout}><LogOut size={16}/>Завершить сессию</button></div></section>}
       {pathname === '/settlements/counterparties' && canOpen(pathname) && (new URLSearchParams(search).get('counterpartyId') ? <CounterpartyWindow key={search} id={new URLSearchParams(search).get('counterpartyId')!}/> : <Counterparties/>)}
-      {pathname === '/settlements/tariff-calculator' && canOpen(pathname) && <TariffCalculator/>}
+      {pathname === '/settlements/tariff-calculator' && canOpen(pathname) && <TariffCalculator canCalculate={canCalculate} rateNotices={rateNotices}/>}
+      {pathname.startsWith('/rate-review/') && <RateReviewPage key={pathname} id={pathname.slice('/rate-review/'.length)}/>}
       {pathname === '/settlements/contracts' && canOpen(pathname) && <section className="card contract-section"><nav className="contract-type-tabs" aria-label="Типы договоров">{contractTypes.map(type => <Link className={type.id === contractType ? 'active' : ''} key={type.id} to={'/settlements/contracts?type=' + type.id}>{type.title}</Link>)}</nav>{selectedContract ? <Contracts type={selectedContract.id}/> : <div className="business-placeholder"><ShieldCheck size={32}/><h2>Нет доступа к этому типу договоров</h2><p>Выберите разрешённый тип или обратитесь к администратору.</p></div>}</section>}
       {restrictedPage && !access && <div className="notice"><LoaderCircle size={17} className="spin"/>{accessError || 'Проверяем права доступа…'}</div>}
       {restrictedPage && access && !canOpen(pathname) && <section className="card business-placeholder"><ShieldCheck size={32}/><h2>Доступ закрыт</h2><p>У вашей учётной записи нет права на просмотр этого раздела. Обратитесь к администратору.</p></section>}
       {pathname === '/administration/access' && access?.isAdministrator && <AccessSettings session={session}/>}
+      {pathname === '/administration/approvers' && access?.isAdministrator && <ApproverSettings session={session}/>}
       {!current && <Empty title="Страница не найдена" text="Выберите раздел в верхнем меню."/>}
     </main>
   </div>;

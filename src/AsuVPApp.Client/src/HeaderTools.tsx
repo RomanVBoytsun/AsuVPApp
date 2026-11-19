@@ -1,39 +1,109 @@
-import { useCallback, useEffect, useId, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
+import { useCallback, useEffect, useId, useMemo, useRef, useState, type FormEvent, type ReactNode, type RefObject } from 'react';
 import { createPortal } from 'react-dom';
 import { Link, useLocation, useNavigate } from 'react-router-dom';
 import { ArrowRight, Bell, Check, CheckCheck, ChevronDown, CircleHelp, ExternalLink, Info, KeyRound, LoaderCircle, LogOut, Mail, Menu, MessageCircle, Search, Send, ShieldCheck, X } from 'lucide-react';
 import { initials, request, type Session } from './api';
+import type { ReviewStatus } from './TariffCalculator';
 import { feedbackMailto, searchSections, sectionHelp, type Section } from './portal-tools';
 import './header-tools.css';
 
-type Notice = { id: number; title: string; text: string; link: string; read: boolean; createdAt: string };
+type Notice = { id: number | string; title: string; text: string; link: string; read: boolean; createdAt: string };
+export type RateNotice = { id: string; createdAt: string; read: boolean; cancelled?: boolean; status: 'pending' | 'approved' | 'rejected'; role: 'reviewer' | 'approver'; calculationId?: string; actor?: string; calculationStatus?: ReviewStatus };
+const allRateNotices = '00000000-0000-0000-0000-000000000000';
 type Snapshot = { notices: Notice[]; unreadChat: number; unreadNotifications: number; feedbackEmail: string };
 type Message = { sequence: number; id: string; authorId: string; authorName: string; text: string; createdAt: string };
 type Panel = 'search' | 'chat' | 'notifications' | 'help' | 'feedback' | 'about';
 const date = (value: string) => new Date(value).toLocaleString('ru-RU', { dateStyle: 'short', timeStyle: 'short' });
 
-export default function HeaderTools({ session, sections, onLogout, mobile, onMobile }: { session: Session; sections: Section[]; onLogout: () => void; mobile: boolean; onMobile: () => void }) {
+export default function HeaderTools({ session, sections, onLogout, mobile, onMobile, onRateNotices }: {
+  session: Session; sections: Section[]; onLogout: () => void; mobile: boolean; onMobile: () => void;
+  onRateNotices: (notices: RateNotice[]) => void;
+}) {
   const { pathname } = useLocation();
+  const previousPath = useRef(pathname);
   const navigate = useNavigate();
   const [panel, setPanel] = useState<Panel | null>(null);
   const [profile, setProfile] = useState(false);
-  const [snapshot, setSnapshot] = useState<Snapshot | null>(null);
-  const [error, setError] = useState('');
+  const [portalSnapshot, setPortalSnapshot] = useState<Snapshot | null>(null);
+  const [rateSnapshot, setRateSnapshot] = useState<RateNotice[] | null>(null);
+  const [portalError, setPortalError] = useState(false);
+  const [rateError, setRateError] = useState(false);
+  const [writeError, setError] = useState('');
+  const portalQuery = useRef(0);
+  const rateQuery = useRef(0);
   const [draft, setDraft] = useState('');
   const draftId = useRef(crypto.randomUUID());
   const opener = useRef<HTMLElement | null>(null);
   const profileRef = useRef<HTMLDivElement>(null);
   const section = sections.find(s => s.path === pathname) ?? { path: pathname, title: 'Рабочая область', description: '' };
   const post = useCallback(<T,>(path: string, body: unknown) => request<T>(path, { method: 'POST', headers: { 'Content-Type': 'application/json', 'X-CSRF-TOKEN': session.csrfToken }, body: JSON.stringify(body) }), [session.csrfToken]);
-  const refresh = useCallback(async () => {
-    try { setSnapshot(await request<Snapshot>('/bff/portal/snapshot')); setError(''); }
-    catch { setError('Не удалось загрузить сообщения и уведомления.'); }
+  const refreshPortal = useCallback(async () => {
+    const query = ++portalQuery.current;
+    try {
+      const data = await request<Snapshot>('/bff/portal/snapshot', { signal: AbortSignal.timeout(10000) });
+      if (query === portalQuery.current) { setPortalSnapshot(data); setPortalError(false); }
+    } catch { if (query === portalQuery.current) setPortalError(true); }
   }, []);
-  const open = useCallback((next: Panel) => { if (!(document.activeElement as HTMLElement)?.closest('[role="dialog"]')) opener.current = next === 'about' ? profileRef.current?.querySelector('.profile-trigger') ?? null : document.activeElement as HTMLElement; setProfile(false); setPanel(next); }, []);
-  useEffect(() => {
-    void refresh(); const interval = setInterval(() => { if (!document.hidden) void refresh(); }, 15000);
-    return () => clearInterval(interval);
+  const refreshRates = useCallback(async () => {
+    const query = ++rateQuery.current;
+    try {
+      const data = await request<RateNotice[]>('/bff/rate-approvals/notices', { signal: AbortSignal.timeout(4000) });
+      if (query === rateQuery.current) {
+        setRateSnapshot(data);
+        onRateNotices(data.filter(notice => !notice.calculationId));
+        setRateError(false);
+      }
+    } catch { if (query === rateQuery.current) setRateError(true); }
+  }, [onRateNotices]);
+  const refresh = useCallback(async () => {
+    setError('');
+    await Promise.all([refreshPortal(), refreshRates()]);
+  }, [refreshPortal, refreshRates]);
+  const error = writeError || (portalError || rateError ? 'Не удалось загрузить часть уведомлений.' : '');
+  const snapshot = useMemo(() => {
+    if (!portalSnapshot && !rateSnapshot) return null;
+    const data = portalSnapshot ?? { notices: [], unreadChat: 0, unreadNotifications: 0, feedbackEmail: '' };
+    const rateNotices = rateSnapshot?.filter(notice => !notice.cancelled) ?? [];
+    const notices = [...data.notices, ...rateNotices.map(notice => notice.calculationId ? {
+      ...notice,
+      title: notice.role === 'approver' ? 'Результат утверждения расчёта' : 'Результат согласования расчёта',
+      text: (notice.actor ?? 'Участник') + ' — ' + (notice.status === 'pending'
+        ? (notice.role === 'approver' ? 'утверждение отозвано' : 'согласование отозвано')
+        : notice.status === 'rejected' ? 'скидка отклонена'
+          : notice.role === 'approver' ? 'скидка утверждена' : 'скидка согласована') + '.',
+      link: '/rate-review/' + notice.calculationId,
+    } : ({
+      ...notice, title: notice.role === 'approver' ? 'Утверждение расчёта ставки' : 'Согласование расчёта ставки',
+      text: notice.status === 'pending' ? 'Требуется решение по скидке.' : notice.status === 'approved'
+        ? (notice.role === 'approver' ? 'Скидка утверждена.' : 'Скидка согласована.') : 'Скидка отклонена.',
+      link: '/rate-review/' + notice.id,
+    }))].sort((a, b) => Date.parse(b.createdAt) - Date.parse(a.createdAt));
+    return { ...data, notices, unreadNotifications: data.unreadNotifications + rateNotices.filter(notice => !notice.read).length };
+  }, [portalSnapshot, rateSnapshot]);
+  const open = useCallback((next: Panel) => {
+    if (!(document.activeElement as HTMLElement)?.closest('[role="dialog"]')) opener.current = next === 'about' ? profileRef.current?.querySelector('.profile-trigger') ?? null : document.activeElement as HTMLElement;
+    if (next === 'notifications') void refresh();
+    setProfile(false);
+    setPanel(next);
   }, [refresh]);
+  useEffect(() => {
+    void refresh();
+    const portalTimer = setInterval(() => { if (!document.hidden) void refreshPortal(); }, 15000);
+    const ratesTimer = setInterval(() => { if (!document.hidden) void refreshRates(); }, 5000);
+    const onVisible = () => { if (!document.hidden) void refreshRates(); };
+    document.addEventListener('visibilitychange', onVisible);
+    return () => {
+      clearInterval(portalTimer);
+      clearInterval(ratesTimer);
+      document.removeEventListener('visibilitychange', onVisible);
+      portalQuery.current++;
+      rateQuery.current++;
+    };
+  }, [refresh, refreshPortal, refreshRates]);
+  useEffect(() => {
+    if (previousPath.current !== pathname && previousPath.current.startsWith('/rate-review/')) void refresh();
+    previousPath.current = pathname;
+  }, [pathname, refresh]);
   useEffect(() => {
     const handler = (e: KeyboardEvent) => {
       if ((e.ctrlKey || e.metaKey) && e.key.toLowerCase() === 'k') { e.preventDefault(); open('search'); }
@@ -44,7 +114,13 @@ export default function HeaderTools({ session, sections, onLogout, mobile, onMob
     return () => { document.removeEventListener('keydown', handler); document.removeEventListener('mousedown', outside); };
   }, [open]);
   const badge = (count: number) => count > 0 ? <span className="tool-badge">{count > 99 ? '99+' : count}</span> : null;
-  const markNotice = async (id: number) => { await post('/bff/portal/notifications/' + id + '/read', {}); await refresh(); };
+  const markNotice = async (id: number | string) => {
+    const writes = [];
+    if (typeof id === 'number') writes.push(post('/bff/portal/notifications/' + id + '/read', {}));
+    if (typeof id === 'string' || id === 0) writes.push(post('/bff/rate-approvals/notices/' + (id || allRateNotices), {}));
+    await Promise.all(writes);
+    await refresh();
+  };
   const titles: Record<Panel, string> = { about: 'О программе', search: 'Поиск по разделам', chat: 'Общий чат', notifications: 'Уведомления', help: 'Справка по разделу', feedback: 'Обратная связь' };
   return <>
     <div className="header-right portal-toolbar">
