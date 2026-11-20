@@ -26,3 +26,188 @@
 .tariff-filter-actions button:first-child { margin-right: auto; }
 .tariff-dialog [role=alert] { color: #e74752; }
 @media (max-width: 700px) { .tariff-card { padding: 16px; } .tariff-card-heading { flex-wrap: wrap; gap: 12px; } .tariff-card-heading > div { flex-basis: calc(100% - 42px); } .tariff-amount { font-size: 18px; } .tariff-card-heading > .tariff-amount { order: 3; } .tariff-fields { grid-template-columns: repeat(2, minmax(0, 1fr)); } .tariff-period { grid-template-columns: 1fr; } }
+.tariff-request-form { display: grid; gap: 16px; }
+.tariff-request-form .tariff-period { grid-template-columns: repeat(2, minmax(0, 1fr)); }
+.tariff-request-form fieldset { display: grid; align-content: start; gap: 12px; min-width: 0; margin: 0; padding: 12px; border: 1px solid #dce5ea; border-radius: 8px; }
+.tariff-request-form legend { padding-inline: 5px; font-weight: 600; }
+.tariff-request-form label { display: grid; gap: 6px; color: #526875; }
+.tariff-request-form .tariff-request-check { display: flex; align-items: flex-start; gap: 8px; }
+.tariff-request-form .tariff-request-check input { width: 16px; height: 16px; margin: 0; flex-shrink: 0; accent-color: #168fcb; }
+.tariff-request-form input:not([type=checkbox]) { width: 100%; min-width: 0; box-sizing: border-box; padding: 10px; border: 1px solid #d0e0e9; border-radius: 7px; color: #25343e; font: inherit; }
+.tariff-request-form > p, .tariff-request-form .tariff-filter-actions { margin: 0; }
+@media (max-width: 700px) { .tariff-request-form .tariff-period { grid-template-columns: 1fr; } }
+.tariff-request-form > p, .tariff-draft-status { color: #637580; font-size: 12px; }
+.tariff-draft-status { padding-block: 12px; }
+
+@media (min-width: 900px) {
+  .tariff-request-dialog { width: min(1320px, calc(100vw - 32px)); }
+  .tariff-request-dialog .cv-header { padding: 10px 20px; }
+  .tariff-request-dialog .cv-content { padding: 12px 20px; }
+  .tariff-request-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 14px; }
+  .tariff-request-form > div, .tariff-request-form > p, .tariff-request-form > footer { grid-column: 1 / -1; }
+  .tariff-request-form .tariff-request-main { grid-template-columns: minmax(0, 1fr) 190px; }
+  .tariff-request-form .tariff-period { gap: 8px 14px; }
+  .tariff-request-form fieldset { gap: 8px 12px; padding: 8px 12px 10px; }
+  .tariff-request-form label { gap: 4px; }
+  .tariff-request-form input:not([type=checkbox]) { padding: 6px 8px; }
+  .tariff-request-form .tariff-filter-actions { padding-block: 6px 0; }
+}
+
+.tariff-request-columns, .tariff-request-grid { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)); gap: 8px 14px; }
+.tariff-request-fields { display: grid; gap: 10px; min-width: 0; }
+.request-station-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
+.tariff-request-calculation { background: #fcfdfe; }
+.request-calculation-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
+.request-calculation-number { color: #25343e; font-weight: 700; }
+.request-date-field { display: grid; align-content: start; gap: 4px; min-width: 0; }
+.request-date-control { position: relative; }
+.tariff-request-form .request-date-control > input { padding-right: 36px; }
+.request-date-calendar { position: absolute; inset: 1px 1px 1px auto; display: grid; place-items: center; width: 32px; color: #526875; border-radius: 6px; }
+.request-date-calendar:focus-within { outline: 2px solid #168abb; }
+.tariff-request-form .request-date-calendar input { position: absolute; inset: 0; height: 100%; padding: 0; opacity: 0; }
+.request-date-calendar input::-webkit-calendar-picker-indicator { position: absolute; inset: 0; width: 100%; height: 100%; margin: 0; padding: 0; cursor: pointer; }
+.request-date-error { margin: 0; color: #b32626; font-size: 12px; }
+.tariff-request-calculation > button, .request-calculate, .request-approve { padding: 9px 16px; border: 0; border-radius: 6px; color: #fff; font-weight: 600; }
+.tariff-request-calculation > button { justify-self: start; }
+.tariff-request-calculation button:disabled { opacity: .7; cursor: default; }
+.request-calculate { background: #168abb; min-width: 135px; }
+.request-approve { grid-area: 1 / 3 / 3 / 4; align-self: center; min-height: 100px; background: #da8849; }
+.request-issue { background: #6a9b28; }
+.request-costs > div { display: grid; gap: 6px; padding: 10px; border: 1px solid #e2ebee; border-radius: 7px; background: #f5f8f9; }
+.request-costs span { color: #526875; font-size: 11px; text-transform: uppercase; }
+.request-costs strong { font-size: 16px; }
+.request-total { display: grid; grid-template-columns: repeat(2, minmax(0, 1fr)) minmax(0, .72fr); grid-auto-rows: 1fr; gap: 8px; padding: 8px; border: 1px solid #deebc9; border-radius: 7px; background: #f2f8e9; }
+.request-tariff-discount { grid-area: 1 / 1; }
+.request-discount-sum { grid-area: 1 / 2; }
+.request-discounted-tariff { grid-area: 2 / 1; }
+.request-final-cost { grid-area: 2 / 2; }
+.request-total > div { background: #fff; }
+.request-final-cost strong { color: #4a791f; }
+.request-discount { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 12px; }
+.request-discount-control { position: relative; width: 120px; max-width: 100%; }
+.request-approval-state { color: #b32626; font-weight: 600; }
+.request-review-statuses { display: grid; gap: 3px; font-size: 12px; }
+.request-review-statuses .rate-status-awaiting { color: #82420e; }
+.request-approval-state.rate-status-authorized,
+.request-approval .rate-status-authorized { color: #285b36; }
+.request-approval-state.rate-status-pending,
+.request-approval-state.rate-status-approved,
+.request-approval .rate-status-approved { color: #39751c; }
+.request-approval .rate-status-unsubmitted,
+.request-approval .rate-status-rejected { color: #b32626; }
+.tariff-request-form .request-discount-control input { padding-right: 36px; min-height: 34px; }
+.request-discount-steps { position: absolute; inset: 1px 1px 1px auto; display: grid; width: 30px; }
+.request-discount-steps button { display: grid; place-items: center; min-height: 0; padding: 0; color: #526875; background: transparent; }
+.request-discount-steps button:hover:not(:disabled) { background: #edf4f8; }
+.request-approval { width: 100%; border-collapse: collapse; text-align: left; }
+.request-approval th, .request-approval td { padding: 7px 9px; border-bottom: 1px solid #e2ebee; }
+.request-approval th { background: #edf1f3; }
+.tariff-request-calculation p { margin: 0; color: #637580; }
+.tariff-request-form .request-lookup-field[aria-invalid="true"] .agreement-lookup-control,
+.tariff-request-form input[aria-invalid="true"] { border-color: #c33232; }
+.tariff-request-calculation .request-validation-error { color: #b32626; }
+.tariff-request-form .tariff-filter-actions { justify-content: space-between; border-top: 1px solid #dce5ea; padding-top: 9px; }
+.tariff-request-form .tariff-filter-actions button { background: #168abb; color: #fff; border-color: #168abb; }
+@media (max-width: 850px) { .tariff-request-columns { grid-template-columns: 1fr; } }
+@media (max-width: 460px) {
+  .tariff-request-grid, .request-total { grid-template-columns: 1fr; }
+  .request-total { grid-auto-rows: auto; }
+  .request-total > div { grid-area: auto; }
+  .request-total .request-approve { grid-area: auto; min-height: 36px; }
+}
+
+@media (min-width: 900px) and (max-height: 680px) {
+  .tariff-request-dialog .cv-header, .tariff-request-dialog .cv-content { padding-block: 6px; }
+  .tariff-request-form { row-gap: 6px; }
+  .tariff-request-form fieldset, .tariff-request-form .tariff-period { row-gap: 5px; }
+  .tariff-request-form label { gap: 2px; }
+  .tariff-request-form input:not([type=checkbox]) { padding-block: 4px; }
+}
+
+.tariff-request-form .request-main-fields {
+  grid-column: 1 / -1;
+  border: 0;
+  min-width: 0;
+  padding: 0;
+  margin-inline: 0;
+}
+.tariff-request-form .request-agreement-field { padding: 0; border: 0; }
+.request-date-with-help { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+.request-help-button { width: 30px; height: 30px; }
+.tools-dialog.request-help-dialog { position: fixed; inset: 0; margin: auto; padding: 0; width: min(760px, calc(100vw - 28px)); }
+.request-help-dialog::backdrop { background: #24364042; }
+.request-help-table { margin-top: 16px; width: 100%; white-space: normal; overflow-wrap: anywhere; }
+.request-help-table th, .request-help-table td { vertical-align: top; padding: 8px; }
+.request-help-table th[scope="row"] { background: transparent; font-weight: 600; }
+.request-help-table th:first-child { width: 22%; }
+.request-help-table th:last-child { width: 30%; }
+.request-preview-help { display: flex; justify-content: flex-end; margin-bottom: 8px; }
+
+.request-total > .request-review-actions {
+  grid-area: 1 / 3 / 3 / 4;
+  display: grid;
+  grid-template-rows: repeat(3, minmax(0, 1fr));
+  gap: 4px;
+  min-width: 0;
+  padding: 0;
+  border: 0;
+  background: transparent;
+}
+
+.request-total > .request-review-actions > button:is(.request-approve, .secondary) {
+  grid-area: auto;
+  place-self: stretch;
+  display: grid;
+  place-items: center;
+  width: 100%;
+  min-width: 0;
+  min-height: 0;
+  height: 100%;
+  padding: 3px 4px;
+  border: 1px solid transparent;
+  border-radius: 6px;
+  font-size: 11px;
+  font-weight: 600;
+  text-align: center;
+  white-space: normal;
+  line-height: 1.1;
+  overflow-wrap: anywhere;
+}
+
+.request-review-actions > button:nth-child(1) { background: #4d812e; color: #fff; }
+.request-review-actions > button:nth-child(2) { background: #f6cbd6; color: #76263c; }
+.request-review-actions > button:nth-child(3) { background: #e3e7eb; color: #475361; }
+
+.request-approval th, .request-approval td {
+  padding: 4px 6px;
+  font-size: 11px;
+}
+
+@media (max-width: 460px) {
+  .request-total:has(> .request-review-actions) {
+    grid-template-columns: minmax(0, 1fr) minmax(0, .85fr);
+    grid-template-rows: auto repeat(3, minmax(40px, 1fr));
+  }
+  .request-total:has(> .request-review-actions) > .request-tariff-discount { grid-area: 1 / 1 / 2 / 3; }
+  .request-total:has(> .request-review-actions) > .request-discount-sum { grid-area: 2 / 1; }
+  .request-total:has(> .request-review-actions) > .request-discounted-tariff { grid-area: 3 / 1; }
+  .request-total:has(> .request-review-actions) > .request-final-cost { grid-area: 4 / 1; }
+  .request-total > .request-review-actions { grid-area: 2 / 2 / 5 / 3; }
+}
+
+.tariff-register > .contract-card-list + .contract-card-list { margin-top: 18px; }
+.assigned-rate-requests { display: grid; gap: 10px; margin-bottom: 18px; }
+
+.tariff-title-line {
+  display: flex;
+  align-items: center;
+  flex-wrap: wrap;
+  gap: 6px 12px;
+}
+
+.contract-status-pill.rate-status-unsubmitted { background: #e9edf0; color: #52606b; }
+.contract-status-pill.rate-status-pending { background: #fff0ac; color: #654d08; }
+.contract-status-pill.rate-status-rejected { background: #f9d5d6; color: #93282a; }
+.contract-status-pill.rate-status-approved { background: #dcefc5; color: #365823; }
+.contract-status-pill.rate-status-awaiting { background: #ffdfbb; color: #82420e; }
+.contract-status-pill.rate-status-authorized { background: #285b36; color: #fff; }

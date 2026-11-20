@@ -1,10 +1,16 @@
 import { request } from './api';
 import type { Contract } from './Contracts';
 
+export const agreementTypes = [
+  { id: 'client', title: 'Организации перевозок', resource: 'contracts.client' },
+  { id: 'partner', title: 'С экспедиторами', resource: 'contracts.partner' },
+] as const;
+export type AgreementType = typeof agreementTypes[number]['id'];
+
 export async function requestCompanyAgreementGroups(companyId: string, init?: RequestInit): Promise<Contract[][]> {
   const access = await request<{ permissions: Record<string, { view: boolean }> }>('/bff/access/me', init);
-  const types = ['client', 'partner'].filter(type => access.permissions['contracts.' + type]?.view === true);
-  return Promise.all(types.map(type => requestAgreements(
+  const types = agreementTypes.filter(({ resource }) => access.permissions[resource]?.view === true);
+  return Promise.all(types.map(({ id: type }) => requestAgreements(
     '/bff/agreements?type=' + type + '&companyId=' + encodeURIComponent(companyId), init)));
 }
 

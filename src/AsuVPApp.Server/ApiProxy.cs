@@ -1,5 +1,4 @@
 using System.Net.Http.Headers;
-using Microsoft.AspNetCore.Authentication;
 
 namespace AsuVPApp.Server;
 
@@ -8,7 +7,7 @@ public static class ApiProxy
 {
     public static async Task<IResult> SendAsync(HttpContext context, IHttpClientFactory clients, HttpMethod method, string path, TimeSpan? timeout = null)
     {
-        var token = await context.GetTokenAsync("access_token");
+        var token = await SessionStore.ReadAccessTokenAsync(context);
         if (string.IsNullOrEmpty(token)) return Results.Unauthorized();
         using var request = new HttpRequestMessage(method, path);
         request.Headers.Authorization = new AuthenticationHeaderValue("Bearer", token);

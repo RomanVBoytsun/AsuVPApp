@@ -7,7 +7,12 @@ const page = await browser.newPage({ viewport: { width: 1280, height: 900 }, loc
 const requests = [];
 const errors = [];
 page.on('pageerror', error => errors.push(error.message));
+const accessTokenExpiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
+let tokenExpired = false;
+let sessionRefreshes = 0;
 let allowed = true, fail = false;
+const drafts = new Map();
+const reviews = new Map();
 const rows = Array.from({ length: 25 }, (_, i) => ({ id: 'calc-' + i, date: '2026-11-16T12:00:00', createdOn: '2026-11-16T10:00:00',
   stationFrom: 'Москва ' + (i + 1), stationTo: 'Казань', countryFrom: 'Россия', countryTo: 'Россия', carKind: 'Крытый вагон',
   freight: 'Зерно', groupType: 'Повагонная', transferType: 'Внутреннее сообщение', weight: 68, distance: 812,
@@ -16,12 +21,52 @@ const rows = Array.from({ length: 25 }, (_, i) => ({ id: 'calc-' + i, date: '202
     { agreementId: 'agreement-2', agreementNumber: 'Д-124', agreementDate: '2026-02-01', agreementName: 'Договор с экспедитором' }
   ] : [] }));
 try {
+  await page.clock.install();
   await page.route('https://localhost:8444/**', async route => {
     const url = new URL(route.request().url());
-    if (url.pathname === '/auth/session') return route.fulfill({ json: { authenticated: true, userId: 'fixture', name: 'Проверка', roles: [], csrfToken: 'fixture' } });
+    if (url.pathname === '/auth/session') return route.fulfill({ json: { authenticated: true, userId: 'fixture', name: 'Проверка', roles: [], csrfToken: 'fixture', accessTokenExpiresAt } });
+    if (url.pathname === '/auth/activity') {
+      expect(route.request().headers()['x-csrf-token']).toBe('fixture');
+      sessionRefreshes++;
+      tokenExpired = false;
+      return route.fulfill({ json: { accessTokenExpiresAt: new Date(Date.now() + 30 * 60_000).toISOString() } });
+    }
+    if (tokenExpired && url.pathname.startsWith('/bff/')) return route.fulfill({ status: 401 });
     if (url.pathname === '/bff/access/me') return route.fulfill({ json: { isAdministrator: false, permissions: { precalculations: { view: allowed, edit: false, delete: false } } } });
     if (url.pathname === '/bff/health') return route.fulfill({ json: { status: 'Healthy', checks: {} } });
     if (url.pathname === '/bff/portal/snapshot') return route.fulfill({ json: { notices: [], unreadChat: 0, unreadNotifications: 0 } });
+    if (url.pathname === '/bff/rate-approvals/register') return route.fulfill({ json: {
+      generation: 'fixture', rows: Array.from(drafts, ([id, card]) => ({ id, card, status: reviews.get(id)?.status ?? 'unsubmitted' })),
+    } });
+    if (url.pathname === '/bff/rate-approvals/statuses') return route.fulfill({ json: Array.from(reviews, ([id, review]) => ({ id, status: review.status })) });
+    const approval = /^\/bff\/rate-approvals\/([\da-f-]+)(?:\/(draft|withdraw))?$/.exec(url.pathname);
+    if (approval) {
+      const [, id, action] = approval;
+      if (action === 'draft') {
+        drafts.set(id, route.request().postDataJSON());
+        return route.fulfill({ json: { success: true } });
+      }
+      if (action === 'withdraw') {
+        reviews.delete(id);
+        return route.fulfill({ json: { success: true } });
+      }
+      if (route.request().method() === 'POST') {
+        const card = route.request().postDataJSON();
+        const review = { card, status: 'pending', participants: [] };
+        drafts.set(id, card);
+        reviews.set(id, review);
+      }
+      return reviews.has(id) ? route.fulfill({ json: reviews.get(id) }) : route.fulfill({ status: 404 });
+    }
+    if (url.pathname === '/bff/stations') return route.fulfill({ json: [
+      { id: 'station-1', code6: '123456', name: 'Москва', railwayShortName: 'МСК', countryName: 'Россия' },
+      { id: 'station-2', code6: '456789', name: 'Минск', railwayShortName: 'БЧ', countryName: 'Беларусь' },
+    ] });
+    if (url.pathname === '/bff/car-kinds') return route.fulfill({ json: [{ id: 'wagon-95', code: '95', name: 'Зерновозы' }] });
+    if (url.pathname === '/bff/shipment-types') return route.fulfill({ json: ['Повагонная', 'Маршрутная'] });
+    if (url.pathname === '/bff/etsng') return route.fulfill({ json: [{ id: 'etsng-1', code6: '011005', name: 'Пшеница' }] });
+    if (url.pathname === '/bff/gng') return route.fulfill({ json: url.searchParams.get('etsngPrefix') === '011'
+      ? [{ id: 'gng-1', code: '10010000', name: 'Пшеница и меслин' }] : [] });
     if (url.pathname === '/bff/precalculations') {
       requests.push(url.searchParams);
       if (fail) return route.fulfill({ status: 503 });
@@ -46,7 +91,7 @@ try {
   await expect(page.locator('.tariff-card').first().locator('.tariff-agreements p')).toHaveText(['Договор организации перевозок', 'Договор с экспедитором']);
   await expect(page.locator('.tariff-card').nth(1)).toContainText('Договор не указан');
   await page.getByRole('button', { name: 'Взаиморасчеты', exact: true }).click();
-  await expect(page.getByRole('link', { name: /Тарифный калькулятор/ })).toBeVisible();
+  await expect(page.getByRole('link', { name: 'Запрос ставки на перевозку' })).toBeVisible();
   await expect(page.getByText('Заказы', { exact: true })).toBeVisible();
   await page.keyboard.press('Escape');
   await page.getByRole('button', { name: 'Развернуть расчёт' }).first().click();
@@ -135,6 +180,202 @@ try {
   fail = false;
   await page.getByRole('button', { name: 'Повторить', exact: true }).click();
   await expect(page.locator('.tariff-card')).toHaveCount(20);
+  await page.setViewportSize({ width: 1280, height: 900 });
+  await page.getByRole('button', { name: 'Добавить', exact: true }).click();
+  const form = page.getByRole('dialog', { name: 'Запрос ставки на перевозку', exact: true });
+  const calculationDate = form.getByLabel('Расчёт на дату', { exact: true });
+  const moscowDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' });
+  const today = moscowDate.format(new Date());
+  const todayText = today.split('-').reverse().join('.');
+  const tomorrow = new Date(today + 'T12:00:00Z');
+  tomorrow.setUTCDate(tomorrow.getUTCDate() + 1);
+  const tomorrowText = moscowDate.format(tomorrow).split('-').reverse().join('.');
+  await expect(calculationDate).toHaveValue(todayText);
+  await expect(form.getByLabel('Выбрать дату расчёта в календаре')).toHaveAttribute('min', today);
+  await calculationDate.fill('01.01.2000');
+  await calculationDate.blur();
+  await expect(form.getByText('Дата расчёта не может быть раньше сегодняшней.')).toBeVisible();
+  await calculationDate.fill(todayText);
+  await calculationDate.blur();
+  await expect(form.getByText('Сведения о грузе')).toHaveCount(0);
+  await expect(form.getByText('Параметры маршрута')).toBeVisible();
+  const calculate = form.getByRole('button', { name: 'Рассчитать', exact: true });
+  await calculate.click();
+  await expect(form.getByRole('alert')).toHaveText('Заполните все параметры перевозки');
+  await expect(form.getByLabel('Вагонов', { exact: true })).toHaveAttribute('aria-invalid', 'true');
+  const lookup = name => form.getByRole('button', { name: new RegExp('^' + name + ' ') }).first();
+  const choose = async (field, option) => {
+    await lookup(field).click();
+    const picker = page.locator('dialog.agreement-picker[open]');
+    await expect(picker.getByRole('searchbox')).toBeFocused();
+    await picker.getByRole('button', { name: option, exact: true }).click();
+    await picker.getByRole('button', { name: 'Выбрать', exact: true }).click();
+  };
+  await expect(lookup('Страна отправления')).toBeDisabled();
+  await expect(lookup('Страна назначения')).toBeDisabled();
+  await expect(lookup('ГНГ')).toBeDisabled();
+  await choose('Станция отправления', '123456 · Москва · МСК');
+  await expect(lookup('Страна отправления')).toHaveText('Россия');
+  await expect(lookup('Страна отправления').locator('xpath=ancestor::div[@aria-invalid][1]')).toHaveAttribute('aria-invalid', 'false');
+  await choose('Станция отправления', '456789 · Минск · БЧ');
+  await expect(lookup('Страна отправления')).toHaveText('Беларусь');
+  await choose('Станция назначения', '123456 · Москва · МСК');
+  await expect(lookup('Страна назначения')).toHaveText('Россия');
+  await choose('ЕТСНГ', '011005 · Пшеница');
+  await choose('ГНГ', '10010000 · Пшеница и меслин');
+  await form.getByRole('button', { name: 'Очистить поле «ЕТСНГ»' }).click();
+  await expect(lookup('ГНГ')).toBeDisabled();
+  await expect(lookup('ГНГ')).toHaveText('Выбрать груз ГНГ');
+  await choose('ЕТСНГ', '011005 · Пшеница');
+  await expect(lookup('Род подвижного состава')).toHaveText('Зерновозы · 95');
+  await choose('Род подвижного состава', 'Зерновозы · 95');
+  await choose('Вид отправки', 'Маршрутная');
+  await expect(lookup('Вид отправки')).toHaveText('Маршрутная');
+  for (const label of ['Расчётный вес, т', 'Вагонов']) {
+    const input = form.getByLabel(label, { exact: true });
+    await input.fill('0');
+    await expect(input).toHaveValue('');
+    await input.fill('12.5');
+    await expect(input).toHaveValue('');
+    await input.fill('1234567');
+    await expect(input).toHaveValue('1\u00a0234\u00a0567');
+  }
+  await expect(form.getByText('Базовый тариф')).toHaveCount(0);
+  await expect(form.getByRole('alert')).toHaveCount(0);
+  await calculate.click();
+  const number = Number((await form.getByRole('status').textContent()).match(/\d+/)?.[0]);
+  expect(number).toBeGreaterThanOrEqual(100000);
+  expect(number).toBeLessThanOrEqual(1000000);
+  await expect(form.getByText('Базовый тариф', { exact: true })).toBeVisible();
+  const [tariffDiscountBox, sumBox, discountedTariffBox, totalBox] = await Promise.all(
+    ['.request-tariff-discount', '.request-discount-sum', '.request-discounted-tariff', '.request-final-cost']
+      .map(selector => form.locator(selector).boundingBox()),
+  );
+  expect(sumBox.y).toBe(tariffDiscountBox.y);
+  expect(sumBox.x).toBeGreaterThan(tariffDiscountBox.x);
+  expect(discountedTariffBox.y).toBeGreaterThan(tariffDiscountBox.y);
+  expect(totalBox.y).toBe(discountedTariffBox.y);
+  expect(totalBox.x).toBe(sumBox.x);
+  const approvalBox = await form.getByRole('button', { name: 'Согласовать скидку' }).boundingBox();
+  expect(approvalBox.x).toBeGreaterThan(sumBox.x + sumBox.width);
+  expect(Math.abs((approvalBox.y + approvalBox.height / 2) - (sumBox.y + totalBox.y + totalBox.height) / 2)).toBeLessThan(1);
+  expect(discountedTariffBox.x).toBe(tariffDiscountBox.x);
+  for (const box of [sumBox, discountedTariffBox, totalBox]) {
+    expect(Math.abs(box.width - tariffDiscountBox.width)).toBeLessThan(1);
+    expect(Math.abs(box.height - tariffDiscountBox.height)).toBeLessThan(1);
+  }
+  const amount = async label => {
+    const text = await form.locator('.request-costs > div').filter({ has: page.getByText(label, { exact: true }) }).locator('strong').textContent();
+    expect(text).toMatch(/,\d{2} ₽$/);
+    return BigInt(text.replace(/[^0-9]/g, ''));
+  };
+  const base = await amount('Базовый тариф');
+  expect(base >= 100000n && base <= 1000000n).toBe(true);
+  expect(await amount('Стоимость до скидки')).toBe(base * 1234567n);
+  const discount = form.getByLabel('Размер скидки, %');
+  await discount.fill('12,5');
+  const discountAmount = (base * 125n + 500n) / 1000n;
+  expect(await amount('Скидка тарифа')).toBe(discountAmount);
+  expect(await amount('Базовый тариф с учётом скидки')).toBe(base - discountAmount);
+  expect(await amount('Сумма скидки')).toBe((base - discountAmount) * 1234567n);
+  expect(await amount('Итоговая стоимость')).toBe((base - discountAmount) * 1234567n);
+  await discount.fill('-1');
+  await expect(discount).toHaveValue('12,5');
+  await discount.fill('12,55');
+  await expect(discount).toHaveValue('12,5');
+  await form.getByRole('button', { name: 'Увеличить скидку на 1 процентный пункт' }).click();
+  await expect(discount).toHaveValue('13,5');
+  await discount.press('ArrowDown');
+  await expect(discount).toHaveValue('12,5');
+  await discount.fill('0,5');
+  await form.getByRole('button', { name: 'Уменьшить скидку на 1 процентный пункт' }).click();
+  await expect(discount).toHaveValue('0,0');
+  await discount.fill('12,5');
+  await form.getByLabel('Расчётный вес, т', { exact: true }).fill('1');
+  expect(await amount('Стоимость до скидки')).toBe(base);
+  expect(await amount('Скидка тарифа')).toBe(discountAmount);
+  expect(await amount('Итоговая стоимость')).toBe(base - discountAmount);
+  await discount.fill('200');
+  await expect(discount).toHaveValue('12,5');
+  expect(await amount('Итоговая стоимость')).toBe(base - discountAmount);
+  await discount.fill('99,5');
+  await form.getByRole('button', { name: 'Увеличить скидку на 1 процентный пункт' }).click();
+  await expect(discount).toHaveValue('99,5');
+  await discount.press('ArrowUp');
+  await expect(discount).toHaveValue('99,5');
+  await discount.fill('100');
+  await discount.blur();
+  await expect(discount).toHaveValue('100,0');
+  expect(await amount('Итоговая стоимость')).toBe(0n);
+  const confirmation = page.getByRole('dialog', { name: 'Сброс расчёта ставки' });
+  const picker = page.getByRole('dialog', { name: 'Выбор станции' });
+  await expect(form.locator('.request-calculation-number')).toHaveCSS('font-weight', '700');
+  await calculationDate.fill(tomorrowText);
+  await calculationDate.blur();
+  await confirmation.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(calculationDate).toHaveValue(todayText);
+  await expect(form.getByRole('status')).toContainText(String(number));
+  await choose('Станция отправления', '456789 · Минск · БЧ');
+  await expect(confirmation).toHaveCount(0);
+  await choose('Станция отправления', '123456 · Москва · МСК');
+  await expect(confirmation).toContainText('При изменении параметров маршрута расчет сбросится');
+  await confirmation.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(picker).toBeVisible();
+  await picker.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(lookup('Станция отправления')).toContainText('Минск');
+  await expect(lookup('Страна отправления')).toHaveText('Беларусь');
+  await expect(form.getByRole('status')).toContainText(String(number));
+  const wagons = form.getByLabel('Вагонов', { exact: true });
+  await wagons.fill('2');
+  await confirmation.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(wagons).toHaveValue('1\u00a0234\u00a0567');
+  await choose('Станция отправления', '123456 · Москва · МСК');
+  await confirmation.getByRole('button', { name: 'Сбросить расчёт' }).click();
+  await expect(picker).toHaveCount(0);
+  await expect(lookup('Страна отправления')).toHaveText('Россия');
+  await expect(form.getByRole('status')).toHaveCount(0);
+  await expect(form.getByText('Базовый тариф')).toHaveCount(0);
+  await calculate.click();
+  const approvalStatus = form.locator('.request-approval-state');
+  const approveDiscount = form.getByRole('button', { name: 'Согласовать скидку' });
+  const recalculate = form.getByRole('button', { name: 'Пересчитать' });
+  const recall = page.getByRole('dialog', { name: 'Расчёт на согласовании' });
+  await expect(approvalStatus).toHaveText('Не согласована');
+  await expect(approvalStatus).toHaveCSS('color', 'rgb(179, 38, 38)');
+  await expect(approveDiscount).toBeDisabled();
+  await discount.fill('4,0');
+  await approveDiscount.click();
+  await expect(approvalStatus).toHaveText('На согласовании');
+  await expect(approvalStatus).toHaveCSS('color', 'rgb(57, 117, 28)');
+  await expect(discount).not.toBeEditable();
+  const calculationBeforeRecall = await form.getByRole('status').textContent();
+  const tariffBeforeRecall = await amount('Базовый тариф');
+  await recalculate.click();
+  await recall.getByRole('button', { name: 'Отмена', exact: true }).click();
+  await expect(approvalStatus).toHaveText('На согласовании');
+  await expect(form.getByRole('status')).toHaveText(calculationBeforeRecall);
+  expect(await amount('Базовый тариф')).toBe(tariffBeforeRecall);
+  await recalculate.click();
+  await recall.getByRole('button', { name: 'Отозвать и пересчитать' }).click();
+  await expect(approvalStatus).toHaveText('Не согласована');
+  await expect(approveDiscount).toBeEnabled();
+  await discount.fill('10,0');
+  await expect(approvalStatus).toHaveText('Не согласована');
+  await calculationDate.fill(tomorrowText);
+  await calculationDate.press('Enter');
+  await confirmation.getByRole('button', { name: 'Сбросить расчёт' }).click();
+  await expect(calculationDate).toHaveValue(tomorrowText);
+  await expect(form.getByRole('status')).toHaveCount(0);
+  tokenExpired = true;
+  await page.clock.fastForward(6 * 60_000);
+  await page.mouse.wheel(0, 250);
+  expect(sessionRefreshes).toBe(0);
+  await expect(form.getByLabel('Расчётный вес, т', { exact: true })).toHaveValue('1');
+  await choose('Станция отправления', '123456 · Москва · МСК');
+  expect(sessionRefreshes).toBe(1);
+  await expect(calculationDate).toHaveValue(tomorrowText);
+  await expect(form.getByLabel('Расчётный вес, т', { exact: true })).toHaveValue('1');
+  await form.getByRole('button', { name: 'Отмена', exact: true }).click();
   allowed = false;
   await page.reload();
   await expect(page.locator('.tariff-card')).toHaveCount(0);
