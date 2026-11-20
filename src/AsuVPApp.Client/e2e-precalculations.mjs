@@ -11,6 +11,8 @@ const accessTokenExpiresAt = new Date(Date.now() + 5 * 60_000).toISOString();
 let tokenExpired = false;
 let sessionRefreshes = 0;
 let allowed = true, fail = false;
+const drafts = new Map();
+const reviews = new Map();
 const rows = Array.from({ length: 25 }, (_, i) => ({ id: 'calc-' + i, date: '2026-11-16T12:00:00', createdOn: '2026-11-16T10:00:00',
   stationFrom: 'Москва ' + (i + 1), stationTo: 'Казань', countryFrom: 'Россия', countryTo: 'Россия', carKind: 'Крытый вагон',
   freight: 'Зерно', groupType: 'Повагонная', transferType: 'Внутреннее сообщение', weight: 68, distance: 812,
@@ -33,6 +35,29 @@ try {
     if (url.pathname === '/bff/access/me') return route.fulfill({ json: { isAdministrator: false, permissions: { precalculations: { view: allowed, edit: false, delete: false } } } });
     if (url.pathname === '/bff/health') return route.fulfill({ json: { status: 'Healthy', checks: {} } });
     if (url.pathname === '/bff/portal/snapshot') return route.fulfill({ json: { notices: [], unreadChat: 0, unreadNotifications: 0 } });
+    if (url.pathname === '/bff/rate-approvals/register') return route.fulfill({ json: {
+      generation: 'fixture', rows: Array.from(drafts, ([id, card]) => ({ id, card, status: reviews.get(id)?.status ?? 'unsubmitted' })),
+    } });
+    if (url.pathname === '/bff/rate-approvals/statuses') return route.fulfill({ json: Array.from(reviews, ([id, review]) => ({ id, status: review.status })) });
+    const approval = /^\/bff\/rate-approvals\/([\da-f-]+)(?:\/(draft|withdraw))?$/.exec(url.pathname);
+    if (approval) {
+      const [, id, action] = approval;
+      if (action === 'draft') {
+        drafts.set(id, route.request().postDataJSON());
+        return route.fulfill({ json: { success: true } });
+      }
+      if (action === 'withdraw') {
+        reviews.delete(id);
+        return route.fulfill({ json: { success: true } });
+      }
+      if (route.request().method() === 'POST') {
+        const card = route.request().postDataJSON();
+        const review = { card, status: 'pending', participants: [] };
+        drafts.set(id, card);
+        reviews.set(id, review);
+      }
+      return reviews.has(id) ? route.fulfill({ json: reviews.get(id) }) : route.fulfill({ status: 404 });
+    }
     if (url.pathname === '/bff/stations') return route.fulfill({ json: [
       { id: 'station-1', code6: '123456', name: 'Москва', railwayShortName: 'МСК', countryName: 'Россия' },
       { id: 'station-2', code6: '456789', name: 'Минск', railwayShortName: 'БЧ', countryName: 'Беларусь' },
@@ -157,7 +182,7 @@ try {
   await expect(page.locator('.tariff-card')).toHaveCount(20);
   await page.setViewportSize({ width: 1280, height: 900 });
   await page.getByRole('button', { name: 'Добавить', exact: true }).click();
-  const form = page.getByRole('dialog', { name: 'Новый запрос ставки на перевозку' });
+  const form = page.getByRole('dialog', { name: 'Запрос ставки на перевозку', exact: true });
   const calculationDate = form.getByLabel('Расчёт на дату', { exact: true });
   const moscowDate = new Intl.DateTimeFormat('sv-SE', { timeZone: 'Europe/Moscow' });
   const today = moscowDate.format(new Date());
@@ -314,12 +339,15 @@ try {
   const approvalStatus = form.locator('.request-approval-state');
   const approveDiscount = form.getByRole('button', { name: 'Согласовать скидку' });
   const recalculate = form.getByRole('button', { name: 'Пересчитать' });
-  const recall = page.getByRole('dialog', { name: 'Расчет на согласовании ставки' });
+  const recall = page.getByRole('dialog', { name: 'Расчёт на согласовании' });
   await expect(approvalStatus).toHaveText('Не согласована');
   await expect(approvalStatus).toHaveCSS('color', 'rgb(179, 38, 38)');
+  await expect(approveDiscount).toBeDisabled();
+  await discount.fill('4,0');
   await approveDiscount.click();
   await expect(approvalStatus).toHaveText('На согласовании');
   await expect(approvalStatus).toHaveCSS('color', 'rgb(57, 117, 28)');
+  await expect(discount).not.toBeEditable();
   const calculationBeforeRecall = await form.getByRole('status').textContent();
   const tariffBeforeRecall = await amount('Базовый тариф');
   await recalculate.click();
@@ -331,7 +359,6 @@ try {
   await recall.getByRole('button', { name: 'Отозвать и пересчитать' }).click();
   await expect(approvalStatus).toHaveText('Не согласована');
   await expect(approveDiscount).toBeEnabled();
-  await approveDiscount.click();
   await discount.fill('10,0');
   await expect(approvalStatus).toHaveText('Не согласована');
   await calculationDate.fill(tomorrowText);
