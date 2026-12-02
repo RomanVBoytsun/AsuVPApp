@@ -1,6 +1,7 @@
 import { useEffect, useState, type ReactNode } from 'react';
 import { CalendarDays } from 'lucide-react';
 import { request } from './api';
+import { operationalCreditLimit } from './contract-finance';
 import { requestCompanyAgreementGroups } from './agreements-api';
 import type { Contract } from './Contracts';
 import './counterparty-settlements.css';
@@ -41,7 +42,7 @@ function Plan({ title, total, done, currency = false }: { title: string; total: 
 export default function CounterpartySettlements({ companyId }: { companyId: string }) {
   const [opening,setOpening] = useState<{key:string;value:number;operations:OpeningOperation[];movement:PeriodMovement;unbilledWork:number;unbilledOperationCount:number;invoicedWork:number;invoicedWorkRouteCount:number}|null>(null);
   const [openingError,setOpeningError] = useState<{key:string;message:string}|null>(null);
-  const creditLimit = 3000000;
+  const creditLimit = operationalCreditLimit;
   const percent = (value: number) => value.toLocaleString('ru-RU',{maximumFractionDigits:1})+'%';
   const signedRubles = (value: number|null) => value===null?'—':(value >= 0 ? '+' : '') + rubles(value===0?0:value);
   const balanceTone = (value: number|null) => value===null?'':value >= 0 ? 'positive' : 'negative';

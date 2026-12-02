@@ -32,7 +32,16 @@ try {
       return route.fulfill({ json: { accessTokenExpiresAt: new Date(Date.now() + 30 * 60_000).toISOString() } });
     }
     if (tokenExpired && url.pathname.startsWith('/bff/')) return route.fulfill({ status: 401 });
-    if (url.pathname === '/bff/access/me') return route.fulfill({ json: { isAdministrator: false, permissions: { precalculations: { view: allowed, edit: false, delete: false } } } });
+    if (url.pathname === '/bff/access/me') return route.fulfill({ json: { isAdministrator: false, permissions: {
+      precalculations: { view: allowed, edit: false, delete: false }, 'contracts.client': { view: true },
+    } } });
+    if (url.pathname === '/bff/agreements') return route.fulfill({ json: [
+      { id: 'agreement-1', agreementNumber: 'Д-123', agreementName: 'Договор организации перевозок', isActive: true },
+    ] });
+    if (url.pathname === '/bff/agreements/operational-balances') {
+      expect(url.searchParams.get('ids')).toBe('agreement-1');
+      return route.fulfill({ json: [{ agreementId: 'agreement-1', balance: -0.25 }] });
+    }
     if (url.pathname === '/bff/health') return route.fulfill({ json: { status: 'Healthy', checks: {} } });
     if (url.pathname === '/bff/portal/snapshot') return route.fulfill({ json: { notices: [], unreadChat: 0, unreadNotifications: 0 } });
     if (url.pathname === '/bff/rate-approvals/register') return route.fulfill({ json: {
@@ -204,6 +213,14 @@ try {
   await expect(form.getByRole('alert')).toHaveText('Заполните все параметры перевозки');
   await expect(form.getByLabel('Вагонов', { exact: true })).toHaveAttribute('aria-invalid', 'true');
   const lookup = name => form.getByRole('button', { name: new RegExp('^' + name + ' ') }).first();
+  const balanceButton = form.getByRole('button', { name: 'Сальдо, СИВ и рентабельность' });
+  await expect(balanceButton).toBeDisabled();
+  await expect(form.getByRole('region', { name: 'Сальдо по договору' })).toHaveCount(0);
+  await lookup('Договор').click();
+  const agreementPicker = page.getByRole('dialog', { name: 'Выбор договора' });
+  await agreementPicker.getByRole('button', { name: /Д-123/ }).click();
+  await agreementPicker.getByRole('button', { name: 'Выбрать', exact: true }).click();
+  await expect(form.getByRole('region', { name: 'Сальдо по договору' })).toContainText('−0,25 ₽');
   const choose = async (field, option) => {
     await lookup(field).click();
     const picker = page.locator('dialog.agreement-picker[open]');
@@ -247,6 +264,26 @@ try {
   expect(number).toBeGreaterThanOrEqual(100000);
   expect(number).toBeLessThanOrEqual(1000000);
   await expect(form.getByText('Базовый тариф', { exact: true })).toBeVisible();
+  await balanceButton.click();
+  const balanceDialog = page.getByRole('dialog', { name: 'Сальдо, СИВ и рентабельность' });
+  await expect(balanceDialog).toBeVisible();
+  await expect(balanceDialog.getByText('С учётом перевозки', { exact: true })).toHaveCount(2);
+  for (const selector of [
+    '.request-balance-card > div:first-child strong, .request-trip-metrics > div:first-child strong',
+    '.request-balance-after-transport strong, .request-trip-metrics > div:last-child strong',
+  ]) {
+    const bottoms = await balanceDialog.locator(selector).evaluateAll(elements =>
+      elements.map(element => element.getBoundingClientRect().bottom));
+    expect(bottoms).toHaveLength(3);
+    expect(Math.max(...bottoms) - Math.min(...bottoms)).toBeLessThan(1);
+  }
+  const siv = Number((await balanceDialog.locator('.request-trip-metrics strong').first().textContent()).replace(/[^0-9]/g, '')) / 100;
+  expect(siv).toBeGreaterThanOrEqual(200);
+  expect(siv).toBeLessThanOrEqual(400);
+  await expect(balanceDialog.getByText('Рентабельность перевозки').locator('..')).toHaveAttribute('title', /продолжительность рейса × вес/);
+  await page.keyboard.press('Escape');
+  await expect(balanceDialog).toHaveCount(0);
+  await expect(form).toBeVisible();
   const [tariffDiscountBox, sumBox, discountedTariffBox, totalBox] = await Promise.all(
     ['.request-tariff-discount', '.request-discount-sum', '.request-discounted-tariff', '.request-final-cost']
       .map(selector => form.locator(selector).boundingBox()),
@@ -279,6 +316,14 @@ try {
   expect(await amount('Базовый тариф с учётом скидки')).toBe(base - discountAmount);
   expect(await amount('Сумма скидки')).toBe((base - discountAmount) * 1234567n);
   expect(await amount('Итоговая стоимость')).toBe((base - discountAmount) * 1234567n);
+  const totalAfterDiscount = await amount('Итоговая стоимость');
+  const readKopecks = text => (text.trim().startsWith('−') ? -1n : 1n) * BigInt(text.replace(/[^0-9]/g, ''));
+  const balanceBox = form.getByRole('region', { name: 'Сальдо по договору' });
+  expect((await balanceBox.locator('.request-balance-after-transport strong').allTextContents()).map(readKopecks))
+    .toEqual([-25n - totalAfterDiscount, 300000000n - 25n - totalAfterDiscount]);
+  const profitabilityDivisor = 200n * 20n * 1234567n;
+  const profitability = await balanceBox.locator('.request-trip-metrics strong').last().textContent();
+  expect(readKopecks(profitability)).toBe((totalAfterDiscount * 199n + profitabilityDivisor / 2n) / profitabilityDivisor);
   await discount.fill('-1');
   await expect(discount).toHaveValue('12,5');
   await discount.fill('12,55');
