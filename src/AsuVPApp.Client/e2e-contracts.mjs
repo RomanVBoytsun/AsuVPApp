@@ -43,7 +43,7 @@ try {
 
   const initialDialog = page.getByRole('dialog', { name: 'Фильтр договоров' });
   await expect(initialDialog.getByRole('combobox', {name:'Статус',exact:true})).toHaveValue('active');
-  await expect(initialDialog.getByRole('combobox', {name:'Статус',exact:true}).locator('..')).toHaveClass('cf-selected');
+  await expect(initialDialog.getByRole('combobox', {name:'Статус',exact:true}).locator('..')).toHaveClass(/\bcf-selected\b/);
   const beforeUnchanged = contractRequests;
   await initialDialog.getByRole('button', {name:/Применить/}).click();
   await expect(initialDialog).toHaveCount(0);
@@ -51,7 +51,7 @@ try {
   await expect(page.locator('.contract-card')).toHaveCount(12);
   await page.getByRole('button', {name:/Фильтр/}).click();
   await initialDialog.getByRole('button', {name:'Сбросить всё'}).click();
-  await expect(initialDialog.getByRole('combobox', {name:'Статус',exact:true}).locator('..')).not.toHaveClass('cf-selected');
+  await expect(initialDialog.getByRole('combobox', {name:'Статус',exact:true}).locator('..')).not.toHaveClass(/\bcf-selected\b/);
   await initialDialog.getByRole('button', {name:/Применить/}).click();
   await expect(page.locator('.contract-card')).toHaveCount(20);
   expect(contractRequests).toBe(beforeUnchanged + 1);

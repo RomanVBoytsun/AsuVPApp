@@ -1,9 +1,11 @@
 import { createContext, useContext, useEffect, useId, useRef, useState, type ReactNode } from 'react';
 import { useNavigate } from 'react-router-dom';
-import { CircleHelp } from 'lucide-react';
+import { CircleHelp, Wallet } from 'lucide-react';
 import { createPortal } from 'react-dom';
 import { CalendarDays, ChevronDown, ChevronLeft, ChevronRight, ChevronUp, Eraser, LoaderCircle, Plus, RefreshCw, Search, SlidersHorizontal, X } from 'lucide-react';
 import { ApiError, request, type Session } from './api';
+import { operationalCreditLimit } from './contract-finance';
+import type { AgreementFinance } from './use-agreement-balances';
 import type { RateNotice } from './HeaderTools';
 import AgreementLookup, { type AgreementSelection } from './AgreementLookup';
 import CountryLookup from './CountryLookup';
@@ -64,7 +66,7 @@ type RateRequestDraft = {
   countryFrom: string; stationFrom: StationSelection | null;
   countryTo: string; stationTo: StationSelection | null; etsng: EtsngSelection | null; gng: GngSelection | null;
   carKind: CarKindSelection | null; shipmentType: string; weight: string; wagonCount: string; extraWagonDays: string;
-  calculation: { number: number; baseTariff: number; approvalStatus: ApprovalStatus } | null;
+  calculation: { number: number; baseTariff: number; approvalStatus: ApprovalStatus; sivKopecks?: number; tripDays?: number } | null;
   discountPercent: string;
   directPortTransfer: boolean; contractorPaysLoadedTrip: boolean; contractorPaysEmptyTrip: boolean;
 };
@@ -422,7 +424,7 @@ function ExtraFields({ row, showMatrix = true }: { row: Calculation; showMatrix?
 function Modal({ title, onClose, children, wide = false }: { title: string; onClose: () => void; children: ReactNode; wide?: boolean }) {
   const ref = useRef<HTMLDialogElement>(null);
   useEffect(() => { const dialog = ref.current!; dialog.showModal(); return () => dialog.close(); }, []);
-  return <dialog ref={ref} className={'contract-view-dialog tariff-dialog' + (wide ? ' tariff-request-dialog' : '')} aria-label={title} onCancel={onClose} onClick={e => { if (e.target === e.currentTarget) { const r = e.currentTarget.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) onClose(); } }}><header className="cv-header"><h2>{title}</h2><button className="cv-icon-button" aria-label="Закрыть" onClick={onClose}><X size={20}/></button></header><div className="cv-content">{children}</div></dialog>;
+  return <dialog ref={ref} className={'contract-view-dialog tariff-dialog' + (wide ? ' tariff-request-dialog' : '')} aria-label={title} onCancel={event => { event.preventDefault(); event.stopPropagation(); onClose(); }} onClick={e => { if (e.target === e.currentTarget) { const r = e.currentTarget.getBoundingClientRect(); if (e.clientX < r.left || e.clientX > r.right || e.clientY < r.top || e.clientY > r.bottom) onClose(); } }}><header className="cv-header"><h2>{title}</h2><button type="button" className="cv-icon-button" aria-label="Закрыть" onClick={onClose}><X size={20}/></button></header><div className="cv-content">{children}</div></dialog>;
 }
 
 type RateHelpRole = 'author' | 'reviewer' | 'approver' | 'viewer';
@@ -513,6 +515,60 @@ export function RateReviewPage({ id }: { id: string }) {
     onCalculate={remember} onApprovalChange={remember} onSave={next => { remember(next); void close(); }}/>;
 }
 
+const defaultTripDays = 20;
+
+function RateAgreementBalance({ agreement, total, calculation, weight, closeDetails }: {
+  agreement: AgreementSelection; total: bigint | null; calculation: RateRequestDraft['calculation']; weight: bigint;
+  closeDetails?: () => void;
+}) {
+  const { id, type } = agreement;
+  const [result, setResult] = useState<{ balance: number | null; failed?: boolean } | null>(null);
+  useEffect(() => {
+    const controller = new AbortController();
+    const query = new URLSearchParams({ type, ids: id });
+    void request<AgreementFinance[]>('/bff/agreements/operational-balances?' + query, { signal: controller.signal })
+      .then(rows => {
+        if (!controller.signal.aborted) setResult({ balance: rows.find(row => row.agreementId === id)?.balance ?? null });
+      }).catch(() => {
+        if (!controller.signal.aborted) setResult({ balance: null, failed: true });
+      });
+    return () => controller.abort();
+  }, [id, type]);
+  const balance = result?.balance == null ? null : BigInt(Math.round(result.balance * 100));
+  const metrics = [
+    { label: 'Оперативное сальдо', amount: balance },
+    { label: 'Сальдо с учётом лимита', amount: balance === null ? null : balance + BigInt(operationalCreditLimit) * 100n },
+  ];
+  const renderAmount = (amount: bigint | null) => <strong className={amount === null ? undefined : amount < 0n ? 'negative' : 'nonnegative'}>
+    {amount === null ? '—' : (amount < 0n ? '' : '+') + moneyFromKopecks(amount)}
+  </strong>;
+  const tripDays = calculation?.tripDays ?? defaultTripDays;
+  const divisor = 200n * BigInt(Number.isSafeInteger(tripDays) && tripDays > 0 ? tripDays : defaultTripDays) * weight;
+  const profitability = total === null || divisor <= 0n ? null : (total * 199n + divisor / 2n) / divisor;
+  const sivKopecks = calculation?.sivKopecks;
+  const siv = sivKopecks != null && Number.isSafeInteger(sivKopecks) ? BigInt(sivKopecks) : null;
+  const content = <section className="request-agreement-balances" aria-label="Сальдо по договору" aria-live="polite">
+    {metrics.map(({ label, amount }) => <div key={label} className="request-balance-card">
+      <div><span>{label}</span>{renderAmount(amount)}</div>
+      {total !== null && <div className="request-balance-after-transport">
+        <span>С учётом перевозки</span>
+        {renderAmount(amount === null ? null : amount - total)}
+      </div>}
+    </div>)}
+    <div className="request-trip-metrics">
+      <div><span>СИВ</span><strong>{siv === null ? '—' : moneyFromKopecks(siv)}</strong></div>
+      <div title="Итоговая стоимость после скидки × 1,99 ÷ (2 × продолжительность рейса × вес)">
+        <span>Рентабельность перевозки</span><strong>{profitability === null ? '—' : moneyFromKopecks(profitability)}</strong>
+      </div>
+    </div>
+    {!result && <p>Загрузка сальдо…</p>}
+    {result?.failed && <p>Не удалось получить сальдо по договору.</p>}
+  </section>;
+  return <>{content}{closeDetails && createPortal(
+    <Modal title="Сальдо, СИВ и рентабельность" onClose={closeDetails}>{content}</Modal>, document.body
+  )}</>;
+}
+
 function RateRequestForm({ value, companyId, onSave, onClose, onCalculate, onApprovalChange, initialReview, publicPreview }: {
   value: RateRequestDraft; companyId?: string; onSave?: (value: RateRequestDraft) => void; onClose: () => void;
   onCalculate?: (value: RateRequestDraft) => void;
@@ -572,6 +628,7 @@ function RateRequestForm({ value, companyId, onSave, onClose, onCalculate, onApp
     } finally { setApprovalBusy(false); }
   };
   const [dateText, setDateText] = useState<string | null>(null);
+  const [balanceDetailsOpen, setBalanceDetailsOpen] = useState(false);
   const [dateChecked, setDateChecked] = useState(false);
   const dateId = useId();
   const today = moscowDate.format(new Date());
@@ -674,6 +731,8 @@ function RateRequestForm({ value, companyId, onSave, onClose, onCalculate, onApp
     const calculated: RateRequestDraft = { ...draft, calculation: {
       number: 100000 + Math.floor(Math.random() * 900001),
       baseTariff: 1000 + Math.floor(Math.random() * 9001),
+      sivKopecks: 20_000 + Math.floor(Math.random() * 20_001),
+      tripDays: defaultTripDays,
       approvalStatus: 'Не согласована',
     }};
     setReview(undefined);
@@ -778,7 +837,12 @@ function RateRequestForm({ value, companyId, onSave, onClose, onCalculate, onApp
                   if (event.target.validity.valid && event.target.value) chooseDate(event.target.value);
                 }}/>
             </span>
-          </div><RateHelpButton role={publicPreview ? 'viewer' : reviewing ? (approverMode ? 'approver' : 'reviewer') : 'author'}/></div>
+          </div>
+            {!publicPreview && <button type="button" className="icon-button request-help-button" aria-label="Сальдо, СИВ и рентабельность"
+              title="Сальдо, СИВ и рентабельность" aria-haspopup="dialog" disabled={!draft.agreement}
+              onClick={() => setBalanceDetailsOpen(true)}><Wallet size={18} aria-hidden="true"/></button>}
+            <RateHelpButton role={publicPreview ? 'viewer' : reviewing ? (approverMode ? 'approver' : 'reviewer') : 'author'}/>
+          </div>
           {dateChecked && dateError && <p id={dateId + '-error'} role="alert" className="request-date-error">{dateError}</p>}
         </div>
       </div>
@@ -807,6 +871,11 @@ function RateRequestForm({ value, companyId, onSave, onClose, onCalculate, onApp
         <label>Предоставление вагонов сверх сроков, оговорённых договором, дней<input type="number" min="0" step="1" value={draft.extraWagonDays} onChange={event => setRoute('extraWagonDays', event.target.value)}/></label>
       </fieldset>
       </div>
+      <div className="request-calculation-column">
+      {!publicPreview && draft.agreement && <RateAgreementBalance
+        key={draft.agreement.type + '/' + draft.agreement.id} agreement={draft.agreement}
+        total={draft.calculation ? total : null} calculation={draft.calculation} weight={BigInt(draft.weight || '0')}
+        closeDetails={balanceDetailsOpen ? () => setBalanceDetailsOpen(false) : undefined}/>}
       <fieldset className="tariff-request-calculation"><legend>Расчёт ставки</legend>
         {publicPreview ? <>
           {publicPreview.number && <p>Номер расчёта: <strong className="request-calculation-number">{publicPreview.number}</strong></p>}
@@ -877,6 +946,7 @@ function RateRequestForm({ value, companyId, onSave, onClose, onCalculate, onApp
         </>}
         </>}
       </fieldset>
+      </div>
       </div>
       {(approvalError || reviewLoadError) && <p className="request-validation-error" role="alert">{approvalError || reviewLoadError}</p>}
       <footer className="tariff-filter-actions"><button type="button" className="contracts-tool-button" onClick={onClose}>{locked ? 'Закрыть' : 'Отмена'}</button>{!locked && <button type="submit" className="primary">Сохранить черновик</button>}</footer>

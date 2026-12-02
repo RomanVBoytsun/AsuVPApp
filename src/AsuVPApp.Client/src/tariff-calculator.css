@@ -45,7 +45,7 @@
   .tariff-request-dialog .cv-content { padding: 12px 20px; }
   .tariff-request-form { grid-template-columns: minmax(0, 1fr) minmax(0, 1fr); gap: 10px 14px; }
   .tariff-request-form > div, .tariff-request-form > p, .tariff-request-form > footer { grid-column: 1 / -1; }
-  .tariff-request-form .tariff-request-main { grid-template-columns: minmax(0, 1fr) 190px; }
+  .tariff-request-form .tariff-request-main { grid-template-columns: minmax(0, 1fr) 224px; }
   .tariff-request-form .tariff-period { gap: 8px 14px; }
   .tariff-request-form fieldset { gap: 8px 12px; padding: 8px 12px 10px; }
   .tariff-request-form label { gap: 4px; }
@@ -57,6 +57,35 @@
 .tariff-request-fields { display: grid; gap: 10px; min-width: 0; }
 .request-station-grid { grid-template-columns: minmax(0, 3fr) minmax(0, 2fr); }
 .tariff-request-calculation { background: #fcfdfe; }
+.request-calculation-column { min-width: 0; display: flex; flex-direction: column; gap: 8px; }
+.request-calculation-column > fieldset { flex: 1; }
+.request-agreement-balances {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1.09fr)) minmax(0, 1fr);
+  gap: 7px;
+  padding: 5px;
+  border: 1px solid #dce5ea;
+  border-radius: 8px;
+  background: #fcfdfe;
+}
+.request-balance-card, .request-trip-metrics {
+  display: grid;
+  grid-row: span 2;
+  grid-template-rows: subgrid;
+  min-width: 0;
+}
+.request-balance-card,
+.request-trip-metrics > div { border-radius: 8px; background: #eaf7fc; box-shadow: inset 0 0 0 1px #d0ebf7; }
+.request-balance-card > div,
+.request-trip-metrics > div { display: grid; align-content: end; min-width: 0; padding: 5px 8px; }
+.request-agreement-balances span { display: block; color: #526875; font-size: 11px; }
+.request-agreement-balances strong { display: block; margin-top: 2px; color: #25343e; font-size: 18px; overflow-wrap: anywhere; }
+.request-agreement-balances .negative { color: #cf3f4d; }
+.request-agreement-balances .nonnegative { color: #39751c; }
+.request-trip-metrics span { color: #25343e; font-weight: 600; }
+.request-trip-metrics strong { color: #39751c; }
+.request-agreement-balances > p { grid-column: 1 / -1; color: #637580; font-size: 11px; }
+@media (max-width: 460px) { .request-agreement-balances { width: 100%; grid-template-columns: 1fr; } }
 .request-calculation-header { display: flex; flex-wrap: wrap; align-items: center; gap: 8px 14px; }
 .request-calculation-number { color: #25343e; font-weight: 700; }
 .request-date-field { display: grid; align-content: start; gap: 4px; min-width: 0; }
@@ -132,7 +161,7 @@
   margin-inline: 0;
 }
 .tariff-request-form .request-agreement-field { padding: 0; border: 0; }
-.request-date-with-help { display: grid; grid-template-columns: minmax(0, 1fr) auto; align-items: center; gap: 4px; }
+.request-date-with-help { display: grid; grid-template-columns: minmax(0, 1fr); grid-auto-flow: column; grid-auto-columns: auto; align-items: center; gap: 4px; }
 .request-help-button { width: 30px; height: 30px; }
 .tools-dialog.request-help-dialog { position: fixed; inset: 0; margin: auto; padding: 0; width: min(760px, calc(100vw - 28px)); }
 .request-help-dialog::backdrop { background: #24364042; }
