@@ -1,6 +1,6 @@
-import { chromium, expect } from '@playwright/test';
+import { chromium, expect as baseExpect } from '@playwright/test';
 import fs from 'node:fs/promises';
-expect.configure({ timeout: 30000 });
+const expect = baseExpect.configure({ timeout: 30000 });
 const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
 const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1050 }, locale: 'ru-RU' });
 const page = await context.newPage();

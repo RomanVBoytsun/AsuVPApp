@@ -6,7 +6,7 @@ const page=await context.newPage();const errors=[];
 page.on('pageerror',error=>errors.push(error.message));
 try {
   await page.goto('https://localhost:8444/');
-  await page.waitForURL(/localhost:8080/,{timeout:60000});
+  await page.waitForURL('**/realms/asuvp/protocol/openid-connect/auth**',{timeout:60000});
   await page.locator('#username').fill(process.env.ASUVP_TEST_USER);
   await page.locator('#password').fill(process.env.ASUVP_TEST_PASSWORD);
   await page.locator('#kc-login').click();

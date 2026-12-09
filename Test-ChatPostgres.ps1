@@ -1,11 +1,12 @@
+param([string]$KeycloakUrl = 'https://localhost:8445')
 $ErrorActionPreference='Stop'
 $inspection=docker inspect keycloak|ConvertFrom-Json;$envs=@{}
 foreach($value in $inspection[0].Config.Env){$p=$value -split '=',2;$envs[$p[0]]=$p[1]}
 function AdminHeaders {
-    $auth=Invoke-RestMethod -Method Post 'http://localhost:8080/realms/master/protocol/openid-connect/token' -ContentType application/x-www-form-urlencoded -Body @{grant_type='password';client_id='admin-cli';username=$envs.KEYCLOAK_ADMIN;password=$envs.KEYCLOAK_ADMIN_PASSWORD}
+    $auth=Invoke-RestMethod -Method Post "$keycloakUrl/realms/master/protocol/openid-connect/token" -ContentType application/x-www-form-urlencoded -Body @{grant_type='password';client_id='admin-cli';username=$envs.KEYCLOAK_ADMIN;password=$envs.KEYCLOAK_ADMIN_PASSWORD}
     return @{Authorization='Bearer '+$auth.access_token}
 }
-$base='http://localhost:8080/admin/realms/asuvp';$headers=AdminHeaders
+$base="$keycloakUrl/admin/realms/asuvp";$headers=AdminHeaders
 $username='chatpg-check-'+[Guid]::NewGuid().ToString('N').Substring(0,10)
 $password=[Guid]::NewGuid().ToString('N')+'aA1!'
 $user=@{username=$username;firstName='Chat';lastName='MigrationTest';email=($username+'@example.invalid');emailVerified=$true;enabled=$true;requiredActions=@();credentials=@(@{type='password';value=$password;temporary=$false})}
@@ -24,7 +25,7 @@ try {
     if($id){
         $headers=AdminHeaders
         Invoke-RestMethod -Method Delete ($base+'/users/'+$id) -Headers $headers|Out-Null
-        dotnet (Join-Path $PSScriptRoot 'tests/AsuVPApp.QaCleanup/bin/Release/net10.0/AsuVPApp.QaCleanup.dll') 'C:\inetpub\AsuVPApp\appsettings.Local.json' $id
+        dotnet run --configuration Release --project (Join-Path $PSScriptRoot 'tests/AsuVPApp.QaCleanup/AsuVPApp.QaCleanup.csproj') -- 'C:\inetpub\AsuVPApp\appsettings.Local.json' $id
         if($LASTEXITCODE -ne 0){throw 'Temporary PostgreSQL portal data cleanup failed'}
     }
     Write-Output 'Temporary chat migration test user removed.'

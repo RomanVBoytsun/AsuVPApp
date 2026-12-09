@@ -128,12 +128,16 @@ builder.Services.AddHttpClient("api", client =>
 });
 var app = builder.Build();
 app.UseExceptionHandler();
+var keycloakFormOrigin = Uri.TryCreate(builder.Configuration["Keycloak:Authority"], UriKind.Absolute, out var keycloakAuthority)
+    && keycloakAuthority.Scheme is "http" or "https"
+    ? " " + keycloakAuthority.GetLeftPart(UriPartial.Authority)
+    : "";
 app.Use(async (context, next) =>
 {
     context.Response.Headers["X-Content-Type-Options"] = "nosniff";
     context.Response.Headers["Referrer-Policy"] = "strict-origin-when-cross-origin";
     context.Response.Headers["X-Frame-Options"] = "DENY";
-    context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self' http://localhost:8080";
+    context.Response.Headers["Content-Security-Policy"] = "default-src 'self'; script-src 'self'; style-src 'self' 'unsafe-inline'; img-src 'self' data:; font-src 'self'; connect-src 'self'; frame-ancestors 'none'; base-uri 'self'; form-action 'self'" + keycloakFormOrigin;
     if (context.Request.Path.StartsWithSegments("/auth") || context.Request.Path.StartsWithSegments("/bff"))
         context.Response.Headers.CacheControl = "no-store";
     if ((context.Request.Path.StartsWithSegments("/bff/portal") || context.Request.Path.StartsWithSegments("/bff/admin")) &&

@@ -7,6 +7,8 @@
 
 ## DEV-Home
 
+Keycloak доступен на `https://localhost:8445/realms/asuvp`. Контейнеры Keycloak и его PostgreSQL используют `restart: unless-stopped`. Скрипты браузерных тестов по умолчанию обращаются к этому HTTPS-адресу и принимают параметр `-KeycloakUrl`.
+
 | Приложение | Ключ конфигурации | Сервер | База | Аутентификация |
 |---|---|---|---|---|
 | Портал | `ConnectionStrings__Chat` | `localhost:5601` | `asuvpchat` | Роль `asuvpchat_app`, схема `chat` |

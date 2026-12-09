@@ -1,12 +1,20 @@
-import { chromium, expect } from '@playwright/test';
+import { chromium, expect as baseExpect } from '@playwright/test';
 import fs from 'node:fs/promises';
 
 const browser = await chromium.launch({ executablePath: 'C:/Program Files/Google/Chrome/Application/chrome.exe', headless: true });
 const context = await browser.newContext({ ignoreHTTPSErrors: true, viewport: { width: 1440, height: 1050 }, locale: 'ru-RU' });
 const page = await context.newPage();
-expect.configure({ timeout: 30000 });
+const expect = baseExpect.configure({ timeout: 30000 });
 const errors = [];
+const logoutSteps = [];
 page.on('pageerror', error => errors.push(error.message));
+page.on('console', message => {
+  if (message.text().includes('Content Security Policy')) errors.push('Browser blocked a request by Content Security Policy.');
+});
+page.on('response', response => {
+  const { pathname } = new URL(response.url());
+  if (/logout|signout-callback-oidc/.test(pathname)) logoutSteps.push(`${response.status()} ${pathname}`);
+});
 try {
   await page.goto('https://localhost:8444');
   await page.waitForURL('**/realms/asuvp/protocol/openid-connect/auth**');
@@ -59,4 +67,9 @@ try {
   await page.waitForURL('**/realms/asuvp/protocol/openid-connect/auth**');
   if (errors.length) throw new Error(errors.join('\n'));
   console.log('E2E OK: real Keycloak login, data, hover menu, access control, mobile, logout.');
-} catch (error) { await fs.mkdir('../../artifacts', { recursive: true }); await page.screenshot({ path: '../../artifacts/qa-failure.png', fullPage: true, animations: 'disabled' }); throw error; } finally { await browser.close(); }
+} catch (error) {
+  console.error('Browser path:', new URL(page.url()).pathname, 'Logout responses:', logoutSteps, 'Page errors:', errors);
+  await fs.mkdir('../../artifacts', { recursive: true });
+  await page.screenshot({ path: '../../artifacts/qa-failure.png', fullPage: true, animations: 'disabled' });
+  throw error;
+} finally { await browser.close(); }
