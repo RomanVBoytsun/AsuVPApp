@@ -1,4 +1,4 @@
-export type Session = { authenticated: boolean; userId: string; name: string; username: string; roles: string[]; csrfToken: string; accessTokenExpiresAt?: string | null; applicationVersion?: string };
+export type Session = { authenticated: boolean; userId: string; name: string; username: string; roles: string[]; csrfToken: string; accessTokenExpiresAt?: string | null; applicationVersion?: string; canReadStartupJournal?: boolean };
 export type Reading = { id: string; meterId: string; timestamp: string; value: number; receivedAt: string };
 export type Health = { status: string; checks: Record<string, string> };
 export class ApiError extends Error {

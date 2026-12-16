@@ -25,6 +25,7 @@ builder.Services.AddHttpClient("keycloak-refresh").ConfigurePrimaryHttpMessageHa
 builder.Services.AddSingleton(_ => NpgsqlDataSource.Create(
     builder.Configuration.GetConnectionString("Chat") ?? throw new InvalidOperationException("ConnectionStrings:Chat is required.")));
 builder.Services.AddSingleton<PortalStore>();
+builder.Services.AddSingleton<ApiJournal>();
 builder.Services.AddRateLimiter(options =>
 {
     options.RejectionStatusCode = 429;
@@ -127,6 +128,10 @@ builder.Services.AddHttpClient("api", client =>
     client.Timeout = TimeSpan.FromSeconds(20);
 });
 var app = builder.Build();
+var startupJournalAdmins = app.Configuration.GetSection("StartupJournal:AdministratorUserIds")
+    .Get<string[]>()?.ToHashSet(StringComparer.Ordinal) ?? [];
+bool CanReadStartupJournal(ClaimsPrincipal user) =>
+    user.FindFirstValue("sub") is { } id && startupJournalAdmins.Contains(id);
 app.UseExceptionHandler();
 var keycloakFormOrigin = Uri.TryCreate(builder.Configuration["Keycloak:Authority"], UriKind.Absolute, out var keycloakAuthority)
     && keycloakAuthority.Scheme is "http" or "https"
@@ -175,6 +180,7 @@ app.MapGet("/auth/session", async (HttpContext context, IAntiforgery antiforgery
         name = context.User.FindFirst("name")?.Value ?? context.User.Identity.Name ?? "Пользователь",
         username = context.User.FindFirst("preferred_username")?.Value,
         roles = context.User.FindAll("role").Select(x => x.Value).Distinct(),
+        canReadStartupJournal = CanReadStartupJournal(context.User),
         csrfToken = tokens.RequestToken,
         accessTokenExpiresAt = SessionStore.AccessTokenExpiry((await context.AuthenticateAsync()).Properties),
         applicationVersion
@@ -212,6 +218,23 @@ app.MapPost("/auth/logout", async (HttpContext context, IAntiforgery antiforgery
     return Results.SignOut(new AuthenticationProperties { RedirectUri = "/" },
         [CookieAuthenticationDefaults.AuthenticationScheme, OpenIdConnectDefaults.AuthenticationScheme]);
 }).RequireAuthorization();
+
+app.MapGet("/bff/admin/api-startup", (HttpContext context, ApiJournal journal) =>
+    ReadApiJournal(context, journal, startup: true)).RequireAuthorization();
+app.MapGet("/bff/admin/api-failures", (HttpContext context, ApiJournal journal) =>
+    ReadApiJournal(context, journal, startup: false)).RequireAuthorization();
+
+async Task<IResult> ReadApiJournal(HttpContext context, ApiJournal journal, bool startup)
+{
+    if (!CanReadStartupJournal(context.User)) return Results.Forbid();
+    if (!journal.IsConfigured) return Results.StatusCode(503);
+    try { return Results.Ok(await journal.ReadAsync(startup, context.RequestAborted)); }
+    catch (NpgsqlException ex)
+    {
+        app.Logger.LogWarning(ex, "Unable to read the API journal.");
+        return Results.Problem("Журнал API недоступен.", statusCode: 503);
+    }
+}
 
 app.MapGet("/bff/telemetry", (HttpContext context, IHttpClientFactory clients) =>
     Proxy(context, clients, HttpMethod.Get, "/api/v1/telemetry")).RequireAuthorization();
