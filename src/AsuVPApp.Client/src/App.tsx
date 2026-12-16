@@ -8,6 +8,7 @@ import Counterparties, { CounterpartyWindow } from './Counterparties';
 import AccessSettings, { type MyAccess } from './AccessSettings';
 import ApproverSettings from './ApproverSettings';
 import { ApiError, initials, login, request, sessionFetch, summarize, watchSessionActivity, type Health, type Reading, type Session } from './api';
+import ApiStartupJournal from './ApiStartupJournal';
 
 const formatTime = (value?: string) => value ? new Intl.DateTimeFormat('ru-RU', { dateStyle: 'short', timeStyle: 'short' }).format(new Date(value)) : 'Нет данных';
 const number = (value: number) => new Intl.NumberFormat('ru-RU', { maximumFractionDigits: 3 }).format(value);
@@ -21,6 +22,8 @@ const systemGroups: { title: string; caption: string; links: MenuLink[] }[] = [
     { path: '/telemetry', title: 'Журнал показаний', description: 'Последние записи из API', icon: Database },
     { path: '/telemetry/new', title: 'Передать показание', description: 'Добавление нового измерения', icon: Plus },
     { path: '/meters', title: 'Приборы учёта', description: 'Приборы в текущей выборке', icon: Radio },
+    { path: '/telemetry/api-startup', title: 'Журнал запуска API', description: 'Запуски AsuVPApi', icon: FileText },
+    { path: '/telemetry/api-failures', title: 'Журнал сбоев API', description: 'Запросы AsuVPApi с ошибками сервера', icon: FileText },
   ] },
   { title: 'Система', caption: 'Контроль подключений и прав доступа', links: [
     { path: '/system', title: 'Состояние сервисов', description: 'Доступность API, БД и Keycloak', icon: Activity },
@@ -91,7 +94,9 @@ function Workspace({ session }: { session: Session }) {
   }, []);
   useEffect(() => { void loadAccess(); const timer = setInterval(() => { if (!document.hidden) void loadAccess(); }, 15000); return () => clearInterval(timer); }, [loadAccess]);
   const canCalculate = access?.permissions.precalculations?.view === true;
-  const canOpen = (path: string) => path.startsWith('/administration/') ? access?.isAdministrator === true
+  const canOpen = (path: string) => path === '/telemetry/api-startup' || path === '/telemetry/api-failures'
+    ? session.canReadStartupJournal === true
+    : path.startsWith('/administration/') ? access?.isAdministrator === true
     : path === '/settlements/tariff-calculator' ? canCalculate || rateNotices.length > 0
     : path === '/settlements/counterparties' ? access?.permissions.counterparties?.view === true
     : path === '/settlements/contracts' ? (access?.permissions['contracts.client']?.view || access?.permissions['contracts.partner']?.view) === true : true;
@@ -99,7 +104,8 @@ function Workspace({ session }: { session: Session }) {
   const visiblePages = visibleMenus.flatMap(menu => menu.groups.flatMap(group => group.links));
   const menuSignature = visibleMenus.map(menu => menu.title).join('|');
   useEffect(() => { setOpen(null); }, [menuSignature]);
-  const restrictedPage = pathname.startsWith('/settlements/') || pathname.startsWith('/administration/');
+  const restrictedPage = pathname.startsWith('/settlements/') || pathname.startsWith('/administration/') ||
+    pathname === '/telemetry/api-startup' || pathname === '/telemetry/api-failures';
   const contractTypes = [
     { id: 'client', title: 'Организации перевозок', resource: 'contracts.client' },
     { id: 'partner', title: 'С экспедиторами', resource: 'contracts.partner' },
@@ -175,6 +181,8 @@ function Workspace({ session }: { session: Session }) {
       </>}
       {pathname === '/telemetry' && <section className="card"><div className="section-heading"><div><h2>Журнал измерений</h2><p>Последние 10 записей, полученных сервером</p></div><div className="table-tools"><label className="search"><Search size={16}/><input placeholder="Найти прибор…" aria-label="Поиск по прибору" value={query} onChange={e => setQuery(e.target.value)}/></label><button className="secondary" disabled={!readings.length} onClick={() => exportCsv(readings)}><Download size={15}/>CSV</button></div></div><ReadingsTable readings={readings} loading={loading} query={query}/></section>}
       {pathname === '/telemetry/new' && <ReadingForm csrfToken={session.csrfToken} canWrite={canWrite} onSaved={refresh}/>}
+      {(pathname === '/telemetry/api-startup' || pathname === '/telemetry/api-failures') && session.canReadStartupJournal &&
+        <ApiStartupJournal key={pathname} failures={pathname === '/telemetry/api-failures'}/>}
       {pathname === '/analytics' && <><div className="notice"><BarChart3 size={18}/><span>График построен по последним 10 записям. Разные приборы отображаются отдельно; единицы измерения API не передаёт.</span></div><Chart readings={readings}/></>}
       {pathname === '/meters' && <section className="card"><div className="section-heading"><div><h2>Приборы в выборке</h2><p>Это приборы из последних 10 записей, а не полный реестр оборудования.</p></div><Radio size={21}/></div><div className="meter-grid">{[...new Set(readings.map(r => r.meterId))].map(id => { const items = readings.filter(r => r.meterId === id); return <div className="meter-card" key={id}><span className="menu-icon"><Radio size={20}/></span><h3>{id}</h3><p>{items.length} записей в выборке</p><strong>{number(items[0].value)}</strong><small>Последнее полученное показание</small></div>; })}</div>{!readings.length && <Empty title="Приборы ещё не появились" text="Они появятся здесь после получения телеметрии."/>}</section>}
       {pathname === '/system' && <div className="two-column"><SystemCard health={health} error={healthError}/><section className="card information"><span className="menu-icon"><Server size={22}/></span><h2>Подключённый контур</h2><dl><dt>Система авторизации</dt><dd>Keycloak / asuvp</dd><dt>Сервер данных</dt><dd>AsuVPApi</dd><dt>Транспорт</dt><dd>HTTPS · серверная сессия</dd></dl><p>Проверка готовности отражает доступность PostgreSQL и Keycloak со стороны API.</p></section></div>}

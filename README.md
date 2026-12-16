@@ -4,6 +4,8 @@
 
 ## Запуск
 
+Администраторы могут открыть в «Телеметрии» журналы запуска и сбоев API. В конфигурации AsuVPApp задайте `StartupJournal:AdministratorUserIds` с идентификаторами Keycloak из `AccessControl:AdministratorUserIds` API и `ConnectionStrings:ApiJournal` для роли PostgreSQL с правами чтения таблицы `api_journal.events` в БД API. Каждый журнал показывает до 50 событий за последние 7 дней. Приложение читает данные напрямую из PostgreSQL, в том числе при остановленном API.
+
 Требуются .NET SDK 10, Node.js 22.12+ и запущенные Keycloak и AsuVPApi. Проект размещён в `C:\!BRV\C#\AsuVP_React\AsuVPApp`. Команды npm автоматически создают временный SUBST-псевдоним пути без `#` для Vite и удаляют его после завершения. Исходники остаются в указанной папке.
 
 ```powershell
